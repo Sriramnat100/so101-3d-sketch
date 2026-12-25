@@ -72,6 +72,7 @@ h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text
 <form class="grp pf" id="ed" hidden><b id="edk">Length</b><input id="edv" type="text" aria-label="New value or a name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><span id="edu">mm</span><button id="eds">Set</button><button type="button" id="edl">Label only</button><button type="button" id="edr">Real length</button><button type="button" id="edd">Delete</button><button type="button" id="edx" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
 <input id="file" type="file" hidden>
 <style>
+#ring{position:fixed;translate:-50% -50%;border:1.5px solid var(--ink);border-radius:50%;pointer-events:none;z-index:3;box-sizing:border-box;opacity:.7}
 #dock{position:fixed;bottom:14px;left:8px;right:8px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;pointer-events:none}
 #dock .grp{pointer-events:auto}
 #cols button{min-width:36px;width:36px;padding:0}
@@ -105,6 +106,7 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 <button data-k="d" aria-label="Nudge down" style="grid-area:3/2"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
 </div>
 <div class="grp" id="poseP" hidden></div>
+<div id="ring" hidden></div>
 <div id="dock">
 <div id="msgRow"><p id="msg" role="status"></p></div>
 <div id="lockRow"><button id="lock" hidden></button></div>
@@ -116,6 +118,7 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 <button data-t="move" aria-pressed="false" aria-label="Move the model"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
 <button data-t="pose" aria-pressed="false" aria-label="Pose the arm"><svg viewBox="0 0 24 24"><path d="M5 20l4-9 8-3"/><circle cx="5" cy="20" r="1.8"/><circle cx="9" cy="11" r="1.8"/><circle cx="17" cy="8" r="1.8"/><path d="M19 4l2 2M17 3l1-1"/></svg></button>
 <button data-t="angle" aria-pressed="false" aria-label="Angle between two lines"><svg viewBox="0 0 24 24"><path d="M20 19H5L15 5M11.5 19a7 7 0 00-2.3-5.2"/></svg></button></div>
+<div class="grp" id="rubs" hidden><button data-r="0" aria-pressed="true">Whole line</button><button data-r="1" aria-pressed="false">Small part</button></div>
 <div class="grp" id="modes"><button data-m="arm" aria-pressed="true">On arm</button><button data-m="air" aria-pressed="false">In air</button></div>
 <div class="grp" id="cols"></div>
 <label class="grp">Size<input id="size" type="range" min="1" max="14" step=".5" value="3"></label>
@@ -124,5 +127,5 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
 <!-- Bump v= whenever app.js changes, so browsers never pair a new page with an old cached script. -->
-<script type="module" src="app.js?v=14"></script>
+<script type="module" src="app.js?v=15"></script>
 </body></html>

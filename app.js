@@ -224,8 +224,8 @@ function seat(s) { // put each piece where its link is now
 }
 const show = s => { strokes.push(s); ink.add(s.g); }, hide = s => { strokes.splice(strokes.indexOf(s), 1); ink.remove(s.g); };
 function did(op) { undoS.push(op); redoS = []; sync(); }
-function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } if (o.q) { setPose(o.q.from); buildAxes(); } o.dash?.forEach(flipDash); o.geo?.forEach(e => { e.s.s = e.from; meshFor(e.s, 0); }); o.lab?.forEach(e => e.from === undefined ? delete e.s.n : e.s.n = e.from); o.adel?.forEach(p => { if (!angs.some(q => q.includes(p[0]) && q.includes(p[1]))) angs.push(p); }); redoS.push(o); sync(); }
-function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } if (o.q) { setPose(o.q.to); buildAxes(); } o.dash?.forEach(flipDash); o.geo?.forEach(e => { e.s.s = e.to; meshFor(e.s, 0); }); o.lab?.forEach(e => e.to === undefined ? delete e.s.n : e.s.n = e.to); o.adel?.forEach(p => { const i = angs.indexOf(p); if (i >= 0) angs.splice(i, 1); }); undoS.push(o); sync(); }
+function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } if (o.q) { setPose(o.q.from); buildAxes(); } o.dash?.forEach(flipDash); o.geo?.forEach(e => { e.s.s = e.from; if (e.lf) e.s.l = e.lf; meshFor(e.s, 0); }); o.lab?.forEach(e => e.from === undefined ? delete e.s.n : e.s.n = e.from); o.adel?.forEach(p => { if (!angs.some(q => q.includes(p[0]) && q.includes(p[1]))) angs.push(p); }); redoS.push(o); sync(); }
+function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } if (o.q) { setPose(o.q.to); buildAxes(); } o.dash?.forEach(flipDash); o.geo?.forEach(e => { e.s.s = e.to; if (e.lt) e.s.l = e.lt; meshFor(e.s, 0); }); o.lab?.forEach(e => e.to === undefined ? delete e.s.n : e.s.n = e.to); o.adel?.forEach(p => { const i = angs.indexOf(p); if (i >= 0) angs.splice(i, 1); }); undoS.push(o); sync(); }
 function sync() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clear').disabled = !strokes.length; clearSel(); angles(); lengths(); if (msel !== 'model') strokes.includes(msel) ? paint(msel, hi) : msel = 'model'; dashUI(); listPlanes(); draw(); save(); }
 function setOff(v) { off.copy(v); model.position.copy(off); ink.position.copy(off); marks.position.copy(off); lens.position.copy(off); $('home0').hidden = off.lengthSq() < 1e-10; }
 const posOf = w => w === 'model' ? off.clone() : V(...(w.o ?? [0, 0, 0]));
@@ -255,7 +255,7 @@ function begin(x, y, pr) {
   cam.updateMatrixWorld();
   if (tool !== 'erase' && !fromLine) { const t = tagAt(x, y); if (t) { cur = {tag: t, x, y, x0: x, y0: y}; return; } } // on a length or an angle: a tap opens it for typing
   if (fromLine) { planeFrom(x, y, 18); return; }
-  if (tool === 'erase') { cur = {erase: [], x, y}; wipe(x, y); return; }
+  if (tool === 'erase') { cur = rub ? {rub: {orig: new Map(), born: new Set(), box: new Map(), angs: [...angs]}, x, y} : {erase: [], x, y}; wipe(x, y); return; }
   if (tool === 'angle') { pick(x, y, 18); return; }
   if (tool === 'pose') { // grab a part and swing it about its own joint
     const h = links.length ? onArm(x, y, true) : null, L = links[h?.link];
@@ -316,7 +316,7 @@ function point(x, y, pr) {
 }
 function move(x, y, pr) {
   if (cur.tag) { cur.x = x; cur.y = y; return; }
-  if (cur.erase) { const n = Math.ceil(Math.hypot(x - cur.x, y - cur.y) / 8); for (let i = 1; i <= n; i++) wipe(cur.x + (x - cur.x) * i / n, cur.y + (y - cur.y) * i / n); cur.x = x; cur.y = y; return; }
+  if (cur.erase || cur.rub) { const n = Math.ceil(Math.hypot(x - cur.x, y - cur.y) / (cur.rub ? Math.max(4, rubR() * .6) : 8)); for (let i = 1; i <= n; i++) wipe(cur.x + (x - cur.x) * i / n, cur.y + (y - cur.y) * i / n); cur.x = x; cur.y = y; return; }
   if (cur.pose) { // how far does the grabbed spot travel on screen per radian? Turn the joint by pointer travel / that
     const L = links[cur.pose.i], c = sa.setFromMatrixPosition(L.spin.matrixWorld).clone(), g = L.spin.localToWorld(cur.pose.grab.clone());
     const t = L.axis.clone().transformDirection(L.spin.matrixWorld).cross(g.clone().sub(c)), px = v => { v.project(cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
@@ -332,7 +332,10 @@ function flush() { if (cur?.dirty) { meshFor(cur.st, Math.max(0, cur.st.g.childr
 function end(cancel) {
   if (!cur) return; const k = cur;
   if (k.tag) { cur = null; if (!cancel && Math.hypot(k.x - k.x0, k.y - k.y0) < 8) openEd(k.tag); return; }
-  if (k.erase) { cur = null; if (k.erase.length) did({del: k.erase}); return; }
+  if (k.erase) { cur = null; if (k.erase.length) did({del: k.erase, adel: angs.filter(p => k.erase.includes(p[0]) || k.erase.includes(p[1]))}); return; } // adel: the angles that go with those lines, so undo brings them back too
+  if (k.rub) { cur = null; $('ring').hidden = true; const geo = [], del = [], add = [...k.rub.born].filter(s => strokes.includes(s)); // one undo step for the whole rub
+    for (const [s, o] of k.rub.orig) if (strokes.includes(s)) geo.push({s, from: o.s, to: s.s, lf: o.l, lt: s.l}); else { s.s = o.s; s.l = o.l; meshFor(s, 0); del.push(s); }
+    if (geo.length || del.length || add.length) did({geo, del, add, adel: k.rub.angs.filter(p => del.includes(p[0]) || del.includes(p[1]))}); return; }
   if (k.pose) { cur = null; if (cancel) { setPose(k.pose.from); if (glue) carry(glue, new Map()); glue = null; } else posed(k.pose.from); return; }
   if (k.mv) { cur = null; const w = k.mv.w; setPos(w, cancel ? k.mv.from : posOf(w).multiplyScalar(1000).round().divideScalar(1000));
     if (posOf(w).distanceTo(k.mv.from) > 1e-5) { did({mv: {w, from: k.mv.from, to: posOf(w)}}); if (w === 'model') buildAxes(); hint(posText(w), 6000); } draw(); return; }
@@ -358,7 +361,39 @@ function near(s, x, y, R) { // is the stroke within R pixels of this spot on scr
   nearK = n; nearAt.copy(at(sa, s, n, i)).lerp(at(sb, s, n, j), k).add(off); return best;
 }
 function strokeAt(x, y, R) { cam.updateMatrixWorld(); let best = null, bd = R; for (const s of strokes) { const d = near(s, x, y, bd); if (d !== null) { best = s; bd = d; } } return best; }
-function wipe(x, y) { for (const s of [...strokes]) if (near(s, x, y, 12) !== null) { hide(s); cur.erase.push(s); draw(); } }
+// The small eraser rubs out only the part of a line that is under it. The longest piece left is still that line, so it keeps its name, its length
+// number and its angles; any other pieces become lines of their own. A line's points are never changed in place, so undo can put the old ones back.
+let rub = false; const VP = new THREE.Matrix4(), q4 = new THREE.Vector4(), rubR = () => 5 + 1.5 * +$('size').value; // its radius on screen follows the Size slider
+function rubAt(x, y) {
+  const R = rubR(), K = cur.rub, ring = $('ring'); let any = false; ring.hidden = false; ring.style.cssText = `left:${x}px;top:${y}px;width:${2 * R}px;height:${2 * R}px`;
+  cam.updateMatrixWorld(); VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  const P = (s, k, i) => { at(sa, s, k, i).add(off); q4.set(sa.x, sa.y, sa.z, 1).applyMatrix4(VP); return [(q4.x / q4.w + 1) / 2 * innerWidth, (1 - q4.y / q4.w) / 2 * innerHeight, q4.w]; };
+  const mix = (g, i, t) => [0, 1, 2, 3].map(j => g[i + j] + (g[i + 4 + j] - g[i + j]) * t), long = r => { let d = 0; for (let i = 4; i < r.length; i += 4) d += Math.hypot(r[i] - r[i - 4], r[i + 1] - r[i - 3], r[i + 2] - r[i - 2]); return d; };
+  // Where each line is on screen is worked out once per rub (the view cannot turn while you rub), so most lines cost one box test per step.
+  const box = s => { let b = K.box.get(s); if (!b) { b = [1e9, 1e9, -1e9, -1e9]; for (const [n, g] of s.s.entries()) for (let i = 0; i < g.length; i += 4) { const p = P(s, n, i); if (p[2] <= 0) { b = [-1e9, -1e9, 1e9, 1e9]; break; } b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); } K.box.set(s, b); } return b; };
+  for (const s of [...strokes]) { const bx = box(s); if (x < bx[0] - R || x > bx[2] + R || y < bx[1] - R || y > bx[3] + R) continue;
+    const groups = []; let open = false, cut = false; // groups: runs of points that still hang together. open: the next run carries straight on from the last one
+    s.s.forEach((g, n) => { if (!g.length) return; let join = open; open = false;
+      const keep = run => { if (run.length < 8 && g.length > 4 || run.length >= 8 && long(run) < 8e-4) return false; join && groups.length ? groups.at(-1).push([run, s.l[n]]) : groups.push([[run, s.l[n]]]); return true; }; // crumbs under 0.8 mm go too
+      let a = P(s, n, 0), run = g.slice(0, 4);
+      if (g.length === 4) { if (a[2] > 0 && Math.hypot(a[0] - x, a[1] - y) < R) cut = true; else open = keep(run); return; } // a dot
+      for (let i = 0; i + 4 < g.length; i += 4) { const b = P(s, n, i + 4); let t1 = 1, t2 = 0;
+        if (a[2] > 0 && b[2] > 0) { const dx = b[0] - a[0], dy = b[1] - a[1], fx = a[0] - x, fy = a[1] - y, A = dx * dx + dy * dy, B = fx * dx + fy * dy, C = fx * fx + fy * fy - R * R;
+          if (A < 1e-6) { if (C < 0) { t1 = 0; t2 = 1; } } // seen end on
+          else { const D = B * B - A * C; if (D > 0) { const r = Math.sqrt(D), k1 = Math.max(0, (-B - r) / A), k2 = Math.min(1, (-B + r) / A), T = k => k * a[2] / ((1 - k) * b[2] + k * a[2]); // T: from a spot along the line on screen to that spot along it in 3D (far ends look squashed)
+            if (k1 < k2) { t1 = T(k1); t2 = T(k2); } } } }
+        if (t1 < t2) { cut = true; if (t1 > 1e-4) run.push(...mix(g, i, t1)); keep(run); join = false; run = t2 < 1 - 1e-4 ? [...mix(g, i, t2), ...g.slice(i + 4, i + 8)] : g.slice(i + 4, i + 8); }
+        else run.push(...g.slice(i + 4, i + 8));
+        a = b; }
+      open = keep(run); });
+    if (!cut) continue; any = true; K.box.delete(s); if (!K.born.has(s) && !K.orig.has(s)) K.orig.set(s, {s: s.s, l: s.l});
+    if (!groups.length) { hide(s); K.born.delete(s); continue; }
+    const size = G => G.reduce((d, [r]) => d + long(r), 0); let main = 0; groups.forEach((G, i) => { if (size(G) > size(groups[main])) main = i; });
+    groups.forEach((G, i) => { const pieces = G.map(([r]) => r.map(v => +v.toFixed(5))), ls = G.map(([, l]) => l);
+      if (i === main) { s.s = pieces; s.l = ls; meshFor(s, 0); } else { const p = meshFor({c: s.c, s: pieces, l: ls, ...(s.o && {o: [...s.o]}), ...(s.d && {d: true})}); show(p); K.born.add(p); } }); }
+  if (any) { lengths(); if (angs.length) angles(); } draw();
+}
+function wipe(x, y) { if (cur.rub) return rubAt(x, y); for (const s of [...strokes]) if (near(s, x, y, 12) !== null) { hide(s); cur.erase.push(s); draw(); } }
 
 // ---------- angle between two lines ----------
 const HI = '#ff9d00', hi = new THREE.MeshBasicMaterial({color: HI});
@@ -658,7 +693,7 @@ let drawing = null, orbit = null, tap = null, penAt = 0; const touches = new Map
 // How the view answers a swipe: how fast it turns, and which way. Remembered on this device, for every drawing.
 let turnK = 1, flip = false; const SPEED = [[.5, 'slow'], [1, 'normal'], [2, 'fast'], [3.5, 'very fast']];
 function turn(dx, dy) { const k = .007 * turnK * (flip ? -1 : 1); view.az -= dx * k; view.el = Math.max(-1.55, Math.min(1.55, view.el + dy * k)); draw(); }
-function prefs(keep) { $('speed').textContent = 'Turn speed: ' + (SPEED.find(s => s[0] === turnK) ?? SPEED[1])[1]; $('flip').setAttribute('aria-pressed', flip); if (keep) db('put', 'prefs', {turnK, flip}); }
+function prefs(keep) { $('speed').textContent = 'Turn speed: ' + (SPEED.find(s => s[0] === turnK) ?? SPEED[1])[1]; $('flip').setAttribute('aria-pressed', flip); press('rubs', 'r', rub ? '1' : '0'); if (keep) db('put', 'prefs', {turnK, flip, rub}); }
 $('speed').onclick = () => { turnK = SPEED[(SPEED.findIndex(s => s[0] === turnK) + 1) % SPEED.length][0]; prefs(true); hint('Tap again for the next speed. Swipe the view to try it.', 4000); }; // menu stays open so you can tap through the speeds
 $('flip').onclick = () => { flip = !flip; prefs(true); closeMenus(); hint(flip ? 'Swipes flipped: swipe left and the view turns the other way.' : 'Swipes back to normal.', 5000); };
 function pan(dx, dy) {
@@ -711,11 +746,12 @@ function closeMenus() { for (const m of ['view', 'more']) { $(m + 'M').hidden = 
 const SIDE = [['points', 'pointM', 'pt'], ['planes', 'planeM', 'eq']];
 for (const [b, m, i] of SIDE) $(b).onclick = () => { const was = $(m).hidden; closeMenus(); $(m).hidden = !was; $(b).setAttribute('aria-expanded', was); if (was && matchMedia('(pointer:fine)').matches) $(i).focus(); };
 for (const m of ['view', 'more']) $(m).onclick = () => { const was = $(m + 'M').hidden; closeMenus(); $(m + 'M').hidden = !was; $(m).setAttribute('aria-expanded', was); };
-const TIP = {pen: 'Draw freehand. Start or end on a line you already drew and it joins onto it.', line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it. Tap its length to resize it, or to label it with a name like x.', angle: 'Tap two lines to get the angle between them. Tap an angle’s number to set it, label it with a name like x, or delete it. Tap this button again to clear them all.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Lines that touch the arm go with it.'};
+const TIP = {erase: 'Rub over lines to erase them. “Whole line” takes the whole line. “Small part” takes only the bit you rub; the Size slider sets how big the eraser is.', pen: 'Draw freehand. Start or end on a line you already drew and it joins onto it.', line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it. Tap its length to resize it, or to label it with a name like x.', angle: 'Tap two lines to get the angle between them. Tap an angle’s number to set it, label it with a name like x, or delete it. Tap this button again to clear them all.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Lines that touch the arm go with it.'};
 $('tools').onclick = e => { const b = e.target.closest('button'); if (b) { const again = tool === b.dataset.t; tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; closeEd(); setMode(mode);
   if (again && tool === 'angle' && angs.length) { angs = []; angles(); save(); hint('Angles cleared.', 3000); } else hint(TIP[tool] ?? '', 7000); } };
-function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move' && tool !== 'look'; $('poseP').hidden = tool !== 'pose' || !links.length; draw(); }
+function setMode(m) { mode = m; press('modes', 'm', m); $('modes').hidden = tool === 'erase'; $('rubs').hidden = tool !== 'erase'; $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move' && tool !== 'look'; $('poseP').hidden = tool !== 'pose' || !links.length; draw(); }
 function recentre() { anchor.copy(view.t); $('depth').value = 0; dv = 0; }
+$('rubs').onclick = e => { const b = e.target.closest('button'); if (!b) return; rub = b.dataset.r === '1'; prefs(true); hint(rub ? 'Rub out just part of a line. The Size slider sets how big the eraser is.' : 'Rub over a line to erase all of it.', 5000); };
 $('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.m === 'air' && mode !== 'air') { recentre(); hint('You draw on the grid. Slide it nearer or farther, or turn the view to tilt it.', 6000); } setMode(b.dataset.m); };
 let dv = 0; $('depth').oninput = e => { const v = +e.target.value; anchor.addScaledVector(cam.getWorldDirection(V()), -(v - dv) * .002); dv = v; draw(); };
 $('cols').innerHTML = COL.map(([c, n]) => `<button data-c="${c}" aria-label="${n}" aria-pressed="${c === color}"><i style="--k:${c === 'ink' ? 'var(--ink)' : c}"></i></button>`).join('');
@@ -850,7 +886,7 @@ addEventListener('pagehide', saveNow); document.addEventListener('visibilitychan
 // ---------- start ----------
 mat('ink'); theme(); resize();
 try {
-  const pf = await db('get', 'prefs'); if (pf) { turnK = SPEED.some(s => s[0] === pf.turnK) ? pf.turnK : 1; flip = !!pf.flip; } prefs();
+  const pf = await db('get', 'prefs'); if (pf) { turnK = SPEED.some(s => s[0] === pf.turnK) ? pf.turnK : 1; flip = !!pf.flip; rub = !!pf.rub; } prefs();
   const m = await db('get', 'model');
   try { await use(m ? () => loadFile(m.name, m.buf) : loadArm); } catch (x) { if (!m) throw x; await use(loadArm); }
   $('load').remove();
