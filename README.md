@@ -1,0 +1,38 @@
+# SO-101 3D sketch
+
+A Safari app for iPad. The SO-101 robot arm is loaded in, you draw on and around it in 3D with Apple Pencil, and you move the view with your fingers. Used to sketch ideas for changing the arm.
+
+Source artifact: https://claude.ai/artifact/W59arf6qPT6Am3Saz7BJqi
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | Page, styles and toolbar |
+| `app.js` | The app (three.js) |
+| `arm.json` | The SO-101 meshes, with one fixed pose baked in |
+
+## Improvement brief
+
+Make my SO-101 3D sketch app much better: https://claude.ai/artifact/W59arf6qPT6Am3Saz7BJqi
+
+Read all of its files first (index.html, app.js, arm.json). Update that same artifact, and keep my saved drawings working.
+
+What it is: a Safari app for my iPad. The SO-101 robot arm is loaded in, I draw on and around it in 3D with Apple Pencil, and I move the view with my fingers. I use it to sketch ideas for changing the arm. It should feel as good as a top iPad drawing app like Procreate or Feather, but with its own look.
+
+Improve these, in this order:
+1. Pencil feel: almost no lag, smooth lines, natural pressure, solid palm rejection. Hovering shows where the line will land in 3D.
+2. Drawing in the air: this is the hardest part, because it's tough to tell how deep a line is. Find a better way than the current grid and depth slider. Consider drawing on planes I place, snapping to the arm or existing lines, and shadows that show depth.
+3. Editing: select lines, then move, rotate, scale, copy, recolor or delete them. Add mirror drawing, and hold at the end of a stroke to snap it to a clean line, circle or arc.
+4. Solid shapes: turn a closed sketch into a solid by pulling it, so I can mock up brackets and mounts. Show sizes in mm and export those solids as STL.
+5. Posing: drag the arm's joints within their real limits, with drawings staying attached to the part they're on. The joint data is in Simulation/SO101/so101_new_calib.urdf at github.com/TheRobotStudio/SO-ARM100. arm.json has one fixed pose baked in, so rebuild it from the original meshes.
+6. Looks: better lighting, materials and shadows, and a clean interface that stays out of the way.
+
+Rules:
+- Keep it simple. I should be able to open it and draw right away with no tutorial.
+- Keep everything that already works: undo, eraser, opening STL/OBJ/GLB files, saving, and dark mode.
+- Keep it smooth on an iPad with hundreds of lines on screen.
+- Get 1 and 2 feeling great before adding the rest.
+- Test each feature, including two-finger gestures and exports, and look at screenshots before you finish. Tell me what you couldn't test on a real iPad.
+
+Make the design decisions yourself. Only ask me if you're truly stuck.

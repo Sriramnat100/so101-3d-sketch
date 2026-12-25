@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>SO-101 3D sketch</title>
+<meta name="claude:search" content="A full-screen 3D sketching app with the SO-101 robot arm loaded in. Draw on the arm or in the air around it with Apple Pencil, and turn the view with your fingers. Yellow arm on a plain ground with a tool dock along the bottom. Similar to a 3D sketchbook or 3D annotation tool.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121518);--ink:light-dark(#14171a,#f4f6f7);--panel:light-dark(#f0f1f2,#23282d);--on:light-dark(#14171a,#ffd11f);--onink:light-dark(#fff,#14171a);--grid:light-dark(#c9cdd1,#3a4147);--mute:light-dark(#565d64,#aab2b9)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:500 15px/1.35 Figtree,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{font:inherit;color:inherit;background:none;border:0;min-width:44px;height:44px;padding:0 12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;touch-action:manipulation;cursor:pointer;white-space:nowrap}
+button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button[aria-pressed=true]{background:var(--on);color:var(--onink)}
+button:disabled{opacity:.3}
+:focus-visible{outline:3px solid #0a5cff;outline-offset:2px}
+[hidden]{display:none!important}
+.grp{display:flex;gap:2px;background:var(--panel);border-radius:16px;padding:4px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:crosshair}
+#top{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+#top>*{pointer-events:auto}
+h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none!important}
+.menu{position:fixed;top:72px;right:12px;width:250px;background:var(--panel);border-radius:16px;padding:6px;display:grid;box-shadow:0 8px 30px #0003}
+.menu button{justify-content:flex-start}
+</style>
+<canvas id="c" aria-label="3D drawing area"></canvas>
+<div id="top"><h1 id="name">SO-101</h1><div class="grp">
+<button id="arm">Arm: solid</button><button id="view" aria-expanded="false">View</button>
+<button id="more" aria-label="More" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/></svg></button></div></div>
+<div class="menu" id="viewM" hidden><button data-v="-0.9,.4">Angled</button><button data-v="0,0">Front</button><button data-v="-1.5708,0">Side</button><button data-v="-1.5708,1.55">Top</button></div>
+<div class="menu" id="moreM" hidden>
+<button id="finger" aria-pressed="false">Draw with finger</button>
+<button id="open">Open a 3D file (STL, OBJ, GLB)</button><button id="back" hidden>Back to the SO-101</button>
+<button id="glb" hidden>Save 3D file (GLB)</button><button id="png" hidden>Save picture</button>
+<button id="clear">Clear drawing</button></div>
+<input id="file" type="file" hidden>
+<style>
+#dock{position:fixed;bottom:14px;left:8px;right:8px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;pointer-events:none}
+#dock .grp{pointer-events:auto}
+#cols button{min-width:36px;width:36px;padding:0}
+#cols i{width:24px;height:24px;border-radius:50%;background:var(--k)}
+#cols button[aria-pressed=true]{background:none}#cols button[aria-pressed=true] i{outline:3px solid var(--ink);outline-offset:3px}
+label.grp{align-items:center;padding:4px 14px;gap:10px}
+input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
+#dep{position:fixed;right:12px;top:50%;translate:0 -50%;flex-direction:column;align-items:center;padding:10px 6px;font-size:13px}
+#dep input{writing-mode:vertical-lr;width:44px;height:200px}
+#msg{position:fixed;left:50%;bottom:134px;translate:-50% 0;width:max-content;max-width:calc(100% - 32px);text-align:center;color:var(--mute);pointer-events:none}
+@media(max-width:760px){#msg{bottom:196px}}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;pointer-events:none}
+#load progress{width:200px;accent-color:#0a5cff}
+</style>
+<div class="grp" id="dep" hidden><span>Far</span><input id="depth" type="range" min="-100" max="100" value="0" aria-label="How far away the drawing plane is"><span>Near</span></div>
+<p id="msg" role="status"></p>
+<div id="load"><span id="lt">Loading the arm</span><progress id="lp" max="1" value="0"></progress></div>
+<div id="dock">
+<div class="grp" id="tools">
+<button data-t="pen" aria-pressed="true" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
+<button data-t="line" aria-pressed="false" aria-label="Straight line"><svg viewBox="0 0 24 24"><path d="M6 18L18 6"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg></button>
+<button data-t="erase" aria-pressed="false" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h12"/></svg></button></div>
+<div class="grp" id="modes"><button data-m="arm" aria-pressed="true">On arm</button><button data-m="air" aria-pressed="false">In air</button></div>
+<div class="grp" id="cols"></div>
+<label class="grp">Size<input id="size" type="range" min="1" max="14" step=".5" value="3"></label>
+<div class="grp"><button id="undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3"/></svg></button><button id="redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 000 10h3"/></svg></button></div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
+<script type="module" src="app.js"></script>
+</body></html>
