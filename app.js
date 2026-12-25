@@ -16,7 +16,7 @@ const model = new THREE.Group(), ink = new THREE.Group(); scene.add(model, ink);
 const floor = new THREE.GridHelper(1, 20); floor.rotation.x = Math.PI / 2; floor.position.z = -.003; scene.add(floor);
 const plane = new THREE.GridHelper(.6, 24); plane.material.transparent = true; plane.material.opacity = .55;
 const planeBox = new THREE.Group(); plane.rotation.x = Math.PI / 2; planeBox.add(plane); planeBox.visible = false; scene.add(planeBox);
-const axes = new THREE.Group(), planes3 = new THREE.Group(), marks = new THREE.Group(); scene.add(axes, planes3, marks);
+const axes = new THREE.Group(), planes3 = new THREE.Group(), marks = new THREE.Group(), lens = new THREE.Group(); scene.add(axes, planes3, marks, lens); // lens: the length written beside each straight line
 
 // ---------- state ----------
 const COL = [['ink', 'Black or white'], ['#0a5cff', 'Blue'], ['#e6261f', 'Red'], ['#00a05a', 'Green'], ['#c026d3', 'Magenta']];
@@ -45,6 +45,14 @@ function place() {
   cam.lookAt(t); cam.updateMatrixWorld();
   planeBox.position.copy(anchor); planeBox.quaternion.copy(cam.quaternion);
   planeBox.visible = mode === 'air' && inking() && !work;
+  // Each length sits beside the middle of its line, clear of it, on the side facing away from the middle of the drawing: the numbers of a triangle land outside it.
+  let cx = 0, cy = 0, nv = 0; // A line too short on screen shows no number.
+  for (const t of lens.children) { const u = t.userData, a = sa.copy(u.a).add(off).project(cam), b = sb.copy(u.b).add(off).project(cam);
+    u.dx = (b.x - a.x) * innerWidth / 2; u.dy = (b.y - a.y) * innerHeight / 2; u.mx = (a.x + b.x) * innerWidth / 4; u.my = (a.y + b.y) * innerHeight / 4;
+    t.visible = Math.hypot(u.dx, u.dy) > 56 && a.z < 1 && b.z < 1; if (t.visible) { cx += u.mx; cy += u.my; nv++; } }
+  for (const t of lens.children) { if (!t.visible) continue; const u = t.userData, l = Math.hypot(u.dx, u.dy); let nx = -u.dy / l, ny = u.dx / l; const away = nx * (u.mx - cx / nv) + ny * (u.my - cy / nv);
+    if (Math.abs(away) > 4 ? away < 0 : ny < 0 || !ny && nx < 0) { nx = -nx; ny = -ny; }
+    const hw = u.px * u.ar / 2, hh = u.px / 2, k = Math.abs(nx) * hw + Math.abs(ny) * hh + 7; t.center.set(.5 - nx * k / (2 * hw), .5 - ny * k / (2 * hh)); }
 }
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false);
@@ -55,7 +63,7 @@ function theme() {
   scene.background = css('bg');
   const g = css('grid');
   for (const x of [floor, plane]) { const a = x.geometry.attributes.color; for (let i = 0; i < a.count; i++) a.setXYZ(i, g.r, g.g, g.b); a.needsUpdate = true; }
-  mats.ink?.color.copy(css('ink')); buildAxes(); draw();
+  mats.ink?.color.copy(css('ink')); buildAxes(); lengths(true); draw();
 }
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
 new MutationObserver(theme).observe(document.documentElement, {attributeFilter: ['data-theme']});
@@ -216,12 +224,12 @@ function seat(s) { // put each piece where its link is now
 }
 const show = s => { strokes.push(s); ink.add(s.g); }, hide = s => { strokes.splice(strokes.indexOf(s), 1); ink.remove(s.g); };
 function did(op) { undoS.push(op); redoS = []; sync(); }
-function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } if (o.q) { setPose(o.q.from); buildAxes(); } o.dash?.forEach(flipDash); redoS.push(o); sync(); }
-function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } if (o.q) { setPose(o.q.to); buildAxes(); } o.dash?.forEach(flipDash); undoS.push(o); sync(); }
-function sync() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clear').disabled = !strokes.length; clearSel(); angles(); if (msel !== 'model') strokes.includes(msel) ? paint(msel, hi) : msel = 'model'; dashUI(); listPlanes(); draw(); save(); }
-function setOff(v) { off.copy(v); model.position.copy(off); ink.position.copy(off); marks.position.copy(off); $('home0').hidden = off.lengthSq() < 1e-10; }
+function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } if (o.q) { setPose(o.q.from); buildAxes(); } o.dash?.forEach(flipDash); o.geo?.forEach(e => { e.s.s = e.from; meshFor(e.s, 0); }); redoS.push(o); sync(); }
+function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } if (o.q) { setPose(o.q.to); buildAxes(); } o.dash?.forEach(flipDash); o.geo?.forEach(e => { e.s.s = e.to; meshFor(e.s, 0); }); undoS.push(o); sync(); }
+function sync() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clear').disabled = !strokes.length; clearSel(); angles(); lengths(); if (msel !== 'model') strokes.includes(msel) ? paint(msel, hi) : msel = 'model'; dashUI(); listPlanes(); draw(); save(); }
+function setOff(v) { off.copy(v); model.position.copy(off); ink.position.copy(off); marks.position.copy(off); lens.position.copy(off); $('home0').hidden = off.lengthSq() < 1e-10; }
 const posOf = w => w === 'model' ? off.clone() : V(...(w.o ?? [0, 0, 0]));
-function setPos(w, v) { if (w === 'model') setOff(v); else { w.o = v.toArray(); seat(w); if (angs.length) angles(); } }
+function setPos(w, v) { if (w === 'model') setOff(v); else { w.o = v.toArray(); seat(w); if (angs.length) angles(); lengths(); } }
 const posText = w => { const p = posOf(w), t = `X ${num(p.x * 1000)}, Y ${num(p.y * 1000)}, Z ${num(p.z * 1000)} mm`; return w === 'model' ? `Model at ${t}.` : `Line moved ${t} from where you drew it.`; };
 
 // ---------- from the screen into 3D ----------
@@ -243,15 +251,16 @@ const pxSize = p => 2 * p.distanceTo(cam.position) * Math.tan(cam.fov * Math.PI 
 // ---------- one stroke ----------
 let cur = null;
 function begin(x, y, pr) {
-  closeMenus(); hint('');
+  closeMenus(); hint(''); closeEd();
   cam.updateMatrixWorld();
+  if (tool !== 'erase' && !fromLine) { const t = tagAt(x, y); if (t) { cur = {tag: t, x, y, x0: x, y0: y}; return; } } // on a length or an angle: a tap opens it for typing
   if (fromLine) { planeFrom(x, y, 18); return; }
   if (tool === 'erase') { cur = {erase: [], x, y}; wipe(x, y); return; }
   if (tool === 'angle') { pick(x, y, 18); return; }
   if (tool === 'pose') { // grab a part and swing it about its own joint
     const h = links.length ? onArm(x, y, true) : null, L = links[h?.link];
     if (!L || L.parent < 0) { hint(!links.length ? 'Posing works on the SO-101 arm, not on files you open.' : 'Grab a part that moves: an arm segment, the wrist or the jaw. Or use the sliders.', 5000); return; }
-    cur = {pose: {i: h.link, grab: L.spin.worldToLocal(h.p.clone()), from: links.map(l => l.q)}, x, y}; return;
+    cur = {pose: {i: h.link, grab: L.spin.worldToLocal(h.p.clone()), from: links.map(l => l.q)}, x, y}; glue = grip(); return;
   }
   if (tool === 'move') { // slides along the floor; seen from the side it moves up, down and sideways instead
     const s = strokeAt(x, y, 14), w = s ?? 'model', h = s ? nearAt.clone() : onArm(x, y, true)?.p;
@@ -306,6 +315,7 @@ function point(x, y, pr) {
   cur.last.copy(p); cur.wasOn = on; cur.x = x; cur.y = y; cur.dirty = true;
 }
 function move(x, y, pr) {
+  if (cur.tag) { cur.x = x; cur.y = y; return; }
   if (cur.erase) { const n = Math.ceil(Math.hypot(x - cur.x, y - cur.y) / 8); for (let i = 1; i <= n; i++) wipe(cur.x + (x - cur.x) * i / n, cur.y + (y - cur.y) * i / n); cur.x = x; cur.y = y; return; }
   if (cur.pose) { // how far does the grabbed spot travel on screen per radian? Turn the joint by pointer travel / that
     const L = links[cur.pose.i], c = sa.setFromMatrixPosition(L.spin.matrixWorld).clone(), g = L.spin.localToWorld(cur.pose.grab.clone());
@@ -321,8 +331,9 @@ function move(x, y, pr) {
 function flush() { if (cur?.dirty) { meshFor(cur.st, Math.max(0, cur.st.g.children.at(-1)?.userData.k ?? 0)); cur.dirty = false; draw(); } }
 function end(cancel) {
   if (!cur) return; const k = cur;
+  if (k.tag) { cur = null; if (!cancel && Math.hypot(k.x - k.x0, k.y - k.y0) < 8) openEd(k.tag); return; }
   if (k.erase) { cur = null; if (k.erase.length) did({del: k.erase}); return; }
-  if (k.pose) { cur = null; if (cancel) setPose(k.pose.from); else posed(k.pose.from); return; }
+  if (k.pose) { cur = null; if (cancel) { setPose(k.pose.from); if (glue) carry(glue, new Map()); glue = null; } else posed(k.pose.from); return; }
   if (k.mv) { cur = null; const w = k.mv.w; setPos(w, cancel ? k.mv.from : posOf(w).multiplyScalar(1000).round().divideScalar(1000));
     if (posOf(w).distanceTo(k.mv.from) > 1e-5) { did({mv: {w, from: k.mv.from, to: posOf(w)}}); if (w === 'model') buildAxes(); hint(posText(w), 6000); } draw(); return; }
   if (!cancel && tool === 'pen' && Math.hypot(k.raw[0] - k.x, k.raw[1] - k.y) > 1) point(...k.raw);
@@ -353,15 +364,18 @@ function wipe(x, y) { for (const s of [...strokes]) if (near(s, x, y, 12) !== nu
 const HI = '#ff9d00', hi = new THREE.MeshBasicMaterial({color: HI});
 const paint = (s, m) => s.g.children.forEach(c => c.material = m);
 function clearSel() { sel.forEach(s => paint(s, mat(s.c))); sel = []; }
-function angles() { trash(marks); angs = angs.filter(([a, b]) => strokes.includes(a) && strokes.includes(b) && measure(a, b)); } // redraw every kept angle from where its lines are now
-function measure(a, b) { // draws the angle between two lines; null if one of them is only a dot
+function angles() { trash(marks); angs = angs.filter(p => strokes.includes(p[0]) && strokes.includes(p[1]) && measure(p[0], p[1], p)); } // redraw every kept angle from where its lines are now
+function corner(a, b) { // the corner two lines make: where it is and each line's direction away from it; null if one of them is only a dot
   const ends = s => { let len = 0; for (const g of s.s) for (let i = 4; i < g.length; i += 4) len += Math.hypot(g[i] - g[i - 4], g[i + 1] - g[i - 3], g[i + 2] - g[i - 2]); return {e: tips(s), len}; };
   const A = ends(a), B = ends(b); if (A.e[0].distanceTo(A.e[1]) < 1e-4 || B.e[0].distanceTo(B.e[1]) < 1e-4) return null;
   // The two ends that sit closest together are the corner; each line is measured pointing away from it.
   let c = [0, 0], cd = Infinity; for (const i of [0, 1]) for (const j of [0, 1]) { const d = A.e[i].distanceTo(B.e[j]); if (d < cd) { cd = d; c = [i, j]; } }
   const u = A.e[1 - c[0]].clone().sub(A.e[c[0]]), v = B.e[1 - c[1]].clone().sub(B.e[c[1]]), apart = cd > .2 * Math.min(u.length(), v.length());
-  showAngle(apart ? A.e[c[0]] : A.e[c[0]].clone().add(B.e[c[1]]).multiplyScalar(.5), u, v, apart);
-  return {deg: u.angleTo(v) * 180 / Math.PI, bent: A.len > u.length() * 1.15 || B.len > v.length() * 1.15};
+  return {A, B, c, u, v, apart, th: u.angleTo(v), P: apart ? A.e[c[0]] : A.e[c[0]].clone().add(B.e[c[1]]).multiplyScalar(.5)};
+}
+function measure(a, b, pair) { // draws the angle between two lines. pair: the kept angle it belongs to, so its number can be tapped and typed over
+  const g = corner(a, b); if (!g) return null; showAngle(g.P, g.u, g.v, g.apart, pair);
+  return {deg: g.th * 180 / Math.PI, bent: g.A.len > g.u.length() * 1.15 || g.B.len > g.v.length() * 1.15};
 }
 function selectM(w) { if (msel !== 'model') paint(msel, mat(msel.c)); msel = w; if (w !== 'model') paint(w, hi); dashUI(); draw(); }
 // Dashed lines. The switch sets how new lines are drawn; with a line picked by the move tool it flips that line instead.
@@ -371,7 +385,7 @@ $('dash').onclick = () => {
   if (tool === 'move' && msel !== 'model') { const w = msel; flipDash(w); did({dash: [w]}); hint(w.d ? 'That line is dashed now.' : 'That line is solid now.', 4000); return; }
   dashed = !dashed; dashUI(); hint(dashed ? 'New lines will be dashed. To change a line you already drew, pick it with the move tool, then tap this.' : 'New lines will be solid.', 6000);
 };
-function showAngle(P, u, v, apart) { // the arc, a faint wedge and the number, drawn at the corner P between directions u and v
+function showAngle(P, u, v, apart, pair) { // the arc, a faint wedge and the number, drawn at the corner P between directions u and v
   const th = u.angleTo(v), R = Math.max(.008, Math.min(.06, .3 * Math.min(u.length(), v.length()))), a = u.clone().normalize(), b = v.clone().normalize();
   const over = o => ({color: HI, transparent: true, depthTest: false, depthWrite: false, ...o}), add = (g, o, order = 3) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial(over(o))); m.renderOrder = order; marks.add(m); };
   if (Math.sin(th) > 1e-3) {
@@ -382,7 +396,7 @@ function showAngle(P, u, v, apart) { // the arc, a faint wedge and the number, d
   }
   if (apart) { const e = P.clone().addScaledVector(b, R * 1.8); add(tube([P.x, P.y, P.z, R * .02, e.x, e.y, e.z, R * .02]), {opacity: .6}); } // the lines don't touch: show the second line's direction at the corner
   const mid = a.clone().add(b); if (mid.lengthSq() < 1e-6) mid.set(-a.y, a.x, 0); if (mid.lengthSq() < 1e-6) mid.set(0, -a.z, a.y);
-  const s = label((th * 180 / Math.PI).toFixed(1) + '°', '#14171a', HI, 26); s.position.copy(P).addScaledVector(mid.normalize(), R * 1.5); marks.add(s);
+  const s = label((th * 180 / Math.PI).toFixed(1) + '°', '#14171a', HI, 26); s.position.copy(P).addScaledVector(mid.normalize(), R * 1.5); if (pair) s.userData.edit = {ang: pair}; marks.add(s);
 }
 function pick(x, y, R) {
   const best = strokeAt(x, y, R);
@@ -393,10 +407,183 @@ function pick(x, y, R) {
   if (sel.length === 1) { hint('Now tap the second line.'); return; }
   const [a, b] = sel, had = angs.findIndex(p => p.includes(a) && p.includes(b));
   if (had >= 0) { angs.splice(had, 1); angles(); clearSel(); draw(); save(); hint('That angle is gone. Tap two lines to measure again.', 4000); return; } // the same two lines again: take the angle away
-  const m = measure(a, b); if (!m) { hint('One of those is a dot. Tap two lines.', 4000); clearSel(); draw(); return; }
-  angs.push([a, b]); draw(); save();
-  hint(`Angle: ${m.deg.toFixed(1)}°` + (Math.abs(m.deg - 90) > .05 ? `  (${(180 - m.deg).toFixed(1)}° the other way)` : '') + (m.bent ? '  Curved lines are measured end to end.' : ''), 0, true);
+  const pr = [a, b], m = measure(a, b, pr); if (!m) { hint('One of those is a dot. Tap two lines.', 4000); clearSel(); draw(); return; }
+  angs.push(pr); draw(); save();
+  hint(`Angle: ${m.deg.toFixed(1)}°` + (Math.abs(m.deg - 90) > .05 ? `  (${(180 - m.deg).toFixed(1)}° the other way)` : '') + (m.bent ? '  Curved lines are measured end to end.' : '') + '  Tap the number to type a new one.', 0, true);
 }
+
+// ---------- the length of every straight line, and typing a new length or angle ----------
+let lensOn = true, edit = null; const mmText = d => String(+(d * 1000).toFixed(1));
+function lengths(fresh) { // one number per straight line, in the line's own colour. A label is redrawn only when its number or colour changes
+  const keep = new Set();
+  if (lensOn) for (const s of strokes) { if (!straight(s)) continue; const [a, b] = tips(s), d = a.distanceTo(b); if (d < 1e-4) continue;
+    const text = mmText(d) + ' mm', key = text + s.c; let t = s.tag;
+    if (!t || t.userData.key !== key || fresh) { if (t) { lens.remove(t); t.material.map.dispose(); t.material.dispose(); }
+      const ink = s.c === 'ink'; t = s.tag = label(text, ink ? '#' + css('bg').getHexString() : '#fff', ink ? '#' + css('ink').getHexString() : s.c, 19); Object.assign(t.userData, {key, edit: {len: s}}); }
+    if (t.parent !== lens) lens.add(t); t.position.copy(a).add(b).multiplyScalar(.5); t.userData.a = a; t.userData.b = b; keep.add(t); }
+  for (const t of [...lens.children]) if (!keep.has(t)) lens.remove(t);
+}
+function tagAt(x, y) { // the length or angle number under the pointer, if there is one
+  let best = null, bd = Infinity;
+  for (const t of [...marks.children, ...lens.children]) { const u = t.userData; if (!u.edit || !t.visible) continue; const p = t.getWorldPosition(sa).project(cam), hw = u.px * u.ar / 2, hh = u.px / 2;
+    const cx = (p.x + 1) / 2 * innerWidth + (.5 - t.center.x) * 2 * hw, cy = (1 - p.y) / 2 * innerHeight - (.5 - t.center.y) * 2 * hh, d = Math.hypot(x - cx, y - cy);
+    if (Math.abs(x - cx) <= hw + 5 && Math.abs(y - cy) <= hh + 5 && d < bd) { bd = d; best = u.edit; } } // where two numbers overlap, the one whose middle is nearer
+  return best;
+}
+function openEd(e) { // e: {len: line} or {ang: [line, line]}. Shows the box to type the new value into, with the lines it is about lit up
+  const g = e.ang && corner(...e.ang); if (e.ang && !g) return; edit = e; closeMenus();
+  $('edk').textContent = e.len ? 'Length' : 'Angle'; $('edu').textContent = e.len ? 'mm' : '°'; $('ed').hidden = false;
+  $('edv').value = e.len ? mmText(tips(e.len)[0].distanceTo(tips(e.len)[1])) : (g.th * 180 / Math.PI).toFixed(1); $('edv').focus(); $('edv').select();
+  clearSel(); sel = e.len ? [e.len] : [...e.ang]; sel.forEach(s => paint(s, hi)); draw(); hint(e.len ? 'Type the new length, then Set.' : 'Type the new angle, then Set.');
+}
+function closeEd() { if (!edit) return; edit = null; $('ed').hidden = true; $('edv').blur(); clearSel(); if (msel !== 'model') paint(msel, hi); hint(''); draw(); }
+$('ed').onsubmit = ev => { ev.preventDefault(); const e = edit, v = parseFloat($('edv').value.replace(',', '.').replace(/[−–—]/g, '-')); if (!e) return;
+  if (e.len ? !(v >= .5 && v <= 5000) : !(v >= 0 && v <= 180)) { hint(e.len ? 'Type a length in mm, like 120.' : 'Type an angle from 0 to 180.', 4000); $('edv').select(); return; }
+  closeEd(); e.len ? setLen(e.len, v / 1000) : setAng(e.ang, v * Math.PI / 180); };
+$('edx').onclick = closeEd; $('edv').onkeydown = e => { if (e.key === 'Escape') closeEd(); };
+$('lenB').onclick = () => { lensOn = !lensOn; $('lenB').setAttribute('aria-pressed', lensOn); lengths(); closeMenus(); draw(); save(); };
+function reshape(G, pre, msg) { // move the lines in pre, let every line joined to them follow, and make it one undo step
+  const X = settle(G, links.map(() => I4), links.map(() => Q0), pre); carry(G, X); const geo = bake(G);
+  if (geo.length) did({geo}); else draw(); hint(msg + (geo.length > 1 ? ' Lines joined to it followed.' : ''), 5000);
+}
+function setLen(s, len) { // the end that is held more firmly stays put (the start, if it is a tie); the other end moves along the line
+  if (!strokes.includes(s)) return; const G = grip(), n = G.all.find(n => n.s === s), P = n.tips[rank(n, 1) > rank(n, 0) ? 1 : 0], k = len / n.tips[0].distanceTo(n.tips[1]);
+  reshape(G, new Map([[s, {m: new THREE.Matrix4().makeTranslation(P.x, P.y, P.z).scale(V(k, k, k)).multiply(tM.makeTranslation(-P.x, -P.y, -P.z)), q: Q0}]]), `Length set to ${mmText(len)} mm.`);
+}
+function setAng(pair, th) { // one line swings about its end of the corner: the one whose far end is held less firmly (the second line you picked, if it is a tie)
+  const [a, b] = pair; if (!strokes.includes(a) || !strokes.includes(b)) return; const g = corner(a, b); if (!g) return;
+  const G = grip(), node = s => G.all.find(n => n.s === s), isA = rank(node(a), 1 - g.c[0]) < rank(node(b), 1 - g.c[1]), piv = isA ? g.A.e[g.c[0]] : g.B.e[g.c[1]];
+  let n = g.u.clone().cross(g.v); if (n.length() < 1e-6 * g.u.length() * g.v.length()) { // the lines lie along each other: swing in the plane you draw on, or else the one you are looking at
+    const w = (isA ? g.u : g.v).clone().normalize(); n = work ? work.n.clone() : cam.getWorldDirection(V()); n.addScaledVector(w, -n.dot(w)); if (n.length() < 1e-3) n.set(-w.y, w.x, 0); if (n.length() < 1e-3) n.set(0, -w.z, w.y); }
+  const q = new THREE.Quaternion().setFromAxisAngle(n.normalize(), (th - g.th) * (isA ? -1 : 1));
+  reshape(G, new Map([[isA ? b : a, {m: I4, q: Q0}], [isA ? a : b, {m: new THREE.Matrix4().compose(piv, q, V(1, 1, 1)).multiply(tM.makeTranslation(-piv.x, -piv.y, -piv.z)), q}]]), `Angle set to ${+(th * 180 / Math.PI).toFixed(1)}°.`); // the other line is told to stay, or it would swing along with the first
+}
+
+// ---------- loose lines that touch the arm, or touch a line that does, go where it goes ----------
+// A loose line is one that was not drawn on a part (it is on a plane, or in the air). Only its two ends are looked at.
+// An end at a joint or on a part sticks there. An end resting on another line slides along it, so the line keeps its direction.
+// With both ends held the line stretches between them; with one end held it rides along with that part.
+const Q0 = new THREE.Quaternion(), tN = new THREE.Matrix4(), box = new THREE.Box3(), XYZ = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)];
+const probe = new THREE.Raycaster(); probe.firstHitOnly = true; probe.far = .03;
+const straight = s => s.s.length === 1 && s.s[0].length === 8;
+let glue = null; // while the arm is being bent: who touches what, as it was when the bending began
+function armAll(p) { // the parts this spot is on: within 4 mm of a surface, with one part's walls on both sides of it, or on its bone. p: in the model's frame. Gives link -> how far
+  const w = p.clone().add(off), out = new Map();
+  links.forEach((L, i) => { let d = Infinity; const ms = [];
+    for (const m of L.ms) { if (!box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld).expandByScalar(.03).containsPoint(w)) continue; ms.push(m);
+      const c = m.geometry.boundsTree.closestPointToPoint(m.worldToLocal(sa.copy(w)), {}, 0, .004); if (c) d = Math.min(d, c.distance); }
+    if (d > .004) for (const a of XYZ) { probe.set(w, a); if (!probe.intersectObjects(ms, false).length) continue; probe.set(w, sb.copy(a).negate()); if (probe.intersectObjects(ms, false).length) { d = .004; break; } }
+    // A moving part's bone runs from its own joint to the next joint along. Seen along the hinge, a spot within 10 mm of it is on that part:
+    // the middle of the arm is where its skeleton gets drawn, and some parts are open there.
+    if (d > .004 && L.parent >= 0) for (const C of links) { if (links[C.parent] !== L) continue;
+      const o = V().setFromMatrixPosition(L.spin.matrixWorld), bn = V().setFromMatrixPosition(C.spin.matrixWorld).sub(o), ax = [L, C].map(K => K.axis.clone().transformDirection(K.spin.matrixWorld));
+      const a = Math.abs(ax[0].dot(bn)) <= Math.abs(ax[1].dot(bn)) ? ax[0] : ax[1], v = w.clone().sub(o), t = v.dot(a); if (Math.abs(t) > .045) continue;
+      v.addScaledVector(a, -t); bn.addScaledVector(a, -bn.dot(a)); const f = Math.max(0, Math.min(1, v.dot(bn) / (bn.lengthSq() || 1))); if (v.addScaledVector(bn, -f).length() <= .01) { d = .004; break; } }
+    if (d <= .004) out.set(i, d); });
+  return out;
+}
+const armAt = p => { let l = -1, bd = Infinity; for (const [i, d] of armAll(p)) if (d < bd) { bd = d; l = i; } return l; };
+function jointAt(p, dir) { // is this end at a joint, within 10 mm of the line it turns about? Gives the link that joint turns, or -1. A line running along that axis does not count
+  let best = .01, j = -1;
+  links.forEach((L, i) => { if (L.parent < 0) return; const a = L.axis.clone().transformDirection(L.spin.matrixWorld); if (Math.abs(a.dot(dir)) > .9) return;
+    const v = p.clone().add(off).sub(sa.setFromMatrixPosition(L.spin.matrixWorld)), t = v.dot(a), d = v.addScaledVector(a, -t).length(); if (d < best && Math.abs(t) < .045) { best = d; j = i; } });
+  return j;
+}
+function touch(P, p, tol) { // which piece of a line (P: its points as they lie now) comes within tol of the spot p; -1 if none
+  let k = -1;
+  for (const [n, a] of P.entries()) for (let i = 0; i < a.length; i += 3) { const j = Math.min(i + 3, a.length - 3), dx = a[j] - a[i], dy = a[j + 1] - a[i + 1], dz = a[j + 2] - a[i + 2], l = dx * dx + dy * dy + dz * dz;
+    const t = l ? Math.max(0, Math.min(1, ((p.x - a[i]) * dx + (p.y - a[i + 1]) * dy + (p.z - a[i + 2]) * dz) / l)) : 0, d = Math.hypot(a[i] + dx * t - p.x, a[i + 1] + dy * t - p.y, a[i + 2] + dz * t - p.z);
+    if (d <= tol) { tol = d; k = n; } }
+  return k;
+}
+function grip() { // who touches what, as things stand now
+  model.updateMatrixWorld(true);
+  const all = strokes.map(s => { const n = {s, tips: tips(s), r: s.s[0][3] ?? .001, free: s.l.every(l => l < 0), str: straight(s), bb: new THREE.Box3()};
+    n.P = s.s.map((g, k) => { const a = []; for (let i = 0; i < g.length; i += 4) { at(sa, s, k, i); n.bb.expandByPoint(sa); a.push(sa.x, sa.y, sa.z); } return a; }); return n; });
+  for (const n of all) { if (!n.free || n.tips[0].distanceTo(n.tips[1]) < 1e-4) continue;
+    const dir = n.tips[1].clone().sub(n.tips[0]).normalize();
+    n.t = n.tips.map((p, e) => { const T = {j: jointAt(p, dir), arm: -1, hosts: []};
+      for (const h of all) { if (h === n) continue; const tol = n.r + h.r + .0015; if (h.bb.distanceToPoint(p) > tol) continue; const k = touch(h.P, p, tol); if (k < 0) continue;
+        T.hosts.push({h, k, end: h.tips.findIndex(q => q.distanceTo(p) <= tol)}); (h.by ??= []).push({n, e}); }
+      if (T.j < 0) T.arm = armAt(p); return T; });
+    // Worked out now, while the arm is still where the lines were drawn against it:
+    n.t.forEach((T, e) => T.j >= 0 && runs(n, e, T.j)); if (n.t.every(T => T.j < 0 && T.arm < 0)) n.t.some(T => T.hosts.length) ? n.bd = -1 : body(n); }
+  return {all, rel0: rel.map(m => m.clone().invert()), s0: new Map(strokes.map(s => [s, s.s]))};
+}
+// How firmly an end is held: 2 by the arm, 1 by another line, 0 not at all. A line drawn on a part counts as 1 at both ends.
+const rank = (n, e) => { const T = n.t?.[e]; return !T ? 1 : T.j >= 0 || T.arm >= 0 || T.hosts.some(c => !c.h.free) ? 2 : T.hosts.length ? 1 : 0; };
+function body(n) { // neither end touches anything: the part the middle of the line runs through, if it does (3 of 12 spots along it)
+  if (n.bd !== undefined) return n.bd; const v = {}, P = n.P.flat(), N = P.length / 3 - 1;
+  for (let k = 1; k <= 12; k++) { const f = k / 13 * N, i = Math.min(N - 1, Math.floor(f)), t = f - i, q = V(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).lerp(sb.set(P[i * 3 + 3], P[i * 3 + 4], P[i * 3 + 5]), t);
+    for (const l of armAll(q).keys()) v[l] = (v[l] ?? 0) + 1; }
+  const top = Object.entries(v).sort((a, b) => b[1] - a[1])[0]; return n.bd = top && top[1] >= 3 ? +top[0] : -1;
+}
+function runs(n, e, j) { // a line that starts at a joint and ends in the air: if it runs along the part that joint turns (48 mm of it or more) it rides that part, else the part before the joint
+  n.rn ??= []; if (n.rn[e] !== undefined) return n.rn[e]; const a = n.tips[e], b = n.tips[1 - e], len = a.distanceTo(b), par = links[j].parent; let c = 0, p = 0;
+  for (let d = .008; d <= Math.min(len, .12); d += .008) { const m = armAll(a.clone().lerp(b, d / len)); if (m.has(j)) c++; if (m.has(par)) p++; }
+  return n.rn[e] = c >= 6 && c > p ? j : par;
+}
+function sim(a, b, a2, b2, q0) { // the move that carries a line's ends a, b onto a2, b2: turn (starting from the turn q0), stretch, slide
+  const u = b.clone().sub(a), v = b2.clone().sub(a2), q = q0.clone(), ok = u.length() > 1e-9 && v.length() > 1e-9, k = ok ? v.length() / u.length() : 1;
+  if (ok) q.premultiply(new THREE.Quaternion().setFromUnitVectors(u.clone().applyQuaternion(q0).normalize(), v.normalize()));
+  return {m: new THREE.Matrix4().compose(a2, q, V(k, k, k)).multiply(tM.makeTranslation(-a.x, -a.y, -a.z)), q};
+}
+function settle(G, Mm, Mq, pre) { // where every loose line goes. Mm, Mq: how each link has moved since the grip (matrix, turn). pre: lines already moved by hand. Gives line -> {m, q}
+  const X = new Map(pre), drop = new Set(), mv = (i, p) => p.clone().applyMatrix4(Mm[i]);
+  const fq = i => { while (links[i].parent >= 0 && links[links[i].parent].parent >= 0) i = links[i].parent; return links[i].parent < 0 ? Q0 : Mq[i]; }; // the swing of the whole arm about its base: a line that keeps its direction still swings round with that
+  const kind = (n, e) => { const T = n.t[e]; // how this end is held: S = stuck to that link, L = resting on those lines, neither = loose
+    if (T.j >= 0) return {S: links[T.j].parent, j: T.j};
+    const on = T.hosts.find(c => !c.h.free && !X.has(c.h.s) && c.h.s.l[c.k] >= 0); if (on) return {S: on.h.s.l[on.k]}; // on a line that is drawn on a part
+    const L = T.hosts.filter(c => c.h.free || X.has(c.h.s)); if (L.length && !drop.has(T)) return {L: L.sort((a, b) => X.has(b.h.s) - X.has(a.h.s))};
+    return T.arm >= 0 ? {S: T.arm} : {}; };
+  const meet = (P1, d1, P2, d2) => { const c = d1.clone().cross(d2), l = c.lengthSq(); if (l < .0025 * d1.lengthSq() * d2.lengthSq()) return null; // under 3 degrees apart: no clear crossing
+    const t = P2.clone().sub(P1).cross(d2).dot(c) / l; return t < -3 || t > 6 || Math.abs(t) < .002 ? null : P1.clone().addScaledVector(d1, t); }; // not if the line would shrink to nothing or grow out of all proportion
+  const lineOf = c => { const h = c.h, x = X.get(h.s); if (!h.str) return null; // the straight line a host lies along
+    if (x) { const a = h.tips[0].clone().applyMatrix4(x.m); return [a, h.tips[1].clone().applyMatrix4(x.m).sub(a)]; }
+    if (!h.t || c.end < 0 || !kind(h, c.end).L) return null; const o = kind(h, 1 - c.end); // not placed yet, but its far end is stuck: it will keep its direction from there
+    return o.S >= 0 ? [mv(o.S, h.tips[1 - c.end]), h.tips[c.end].clone().sub(h.tips[1 - c.end]).applyQuaternion(fq(o.S))] : null; };
+  const slide = (n, e, a2, d) => { let soft = null, past = null; // the end resting on another line goes to where this line, keeping its direction from a2, crosses it
+    for (const c of kind(n, e).L) { const x = X.get(c.h.s), l = lineOf(c), C = l && meet(a2, d, l[0], l[1]);
+      if (C) { const f = x ? C.clone().sub(l[0]).dot(l[1]) / l[1].lengthSq() : .5; if (f > -.05 && f < 1.05) return C; past ??= C; } // a crossing on the line itself beats one out beyond its end
+      if (x) soft ??= n.tips[e].clone().applyMatrix4(x.m); }
+    return past ?? soft; };
+  const hostAt = (n, e) => { for (const c of kind(n, e).L ?? []) { const x = X.get(c.h.s); if (x) return {p: n.tips[e].clone().applyMatrix4(x.m), q: x.q}; } return null; };
+  const put = (n, a2, b2, q) => X.set(n.s, sim(n.tips[0], n.tips[1], a2, b2, q));
+  const ride = (n, i) => X.set(n.s, {m: Mm[i], q: Mq[i]});
+  const hang = (n, p, to, q) => X.set(n.s, {m: new THREE.Matrix4().compose(to, q, V(1, 1, 1)).multiply(tM.makeTranslation(-p.x, -p.y, -p.z)), q});
+  const one = n => { const k = [kind(n, 0), kind(n, 1)], S = k.map(q => q.S >= 0); // place one line if enough is known. Truthy when placed
+    if (S[0] && S[1]) return put(n, mv(k[0].S, n.tips[0]), mv(k[1].S, n.tips[1]), Mq[k[0].S]);
+    for (const e of [0, 1]) if (S[e]) { const f = 1 - e, p = mv(k[e].S, n.tips[e]), q = fq(k[e].S);
+      if (!k[f].L) return ride(n, k[e].j >= 0 ? runs(n, e, k[e].j) : k[e].S);
+      const c = slide(n, f, p, n.tips[f].clone().sub(n.tips[e]).applyQuaternion(q)); return c && (e ? put(n, c, p, q) : put(n, p, c, q)); }
+    const H = [0, 1].map(e => hostAt(n, e));
+    if (k[0].L && k[1].L) return H[0] && H[1] && put(n, H[0].p, H[1].p, H[0].q);
+    for (const e of [0, 1]) if (k[e].L) return H[e] && hang(n, n.tips[e], H[e].p, H[e].q);
+    const l = n.bd ?? -1; return l >= 0 && ride(n, l); }; // neither end is held: it rides the part its middle runs through, if any
+  const todo = G.all.filter(n => n.t && !X.has(n.s));
+  for (let g = 3 * todo.length + 3; g-- > 0;) {
+    let any = false; for (const n of todo) if (!X.has(n.s) && one(n)) any = true; if (any) continue;
+    const left = todo.filter(n => !X.has(n.s)); let hit; // stuck: loosen one thing, then go round again
+    const find = f => left.some(n => [0, 1].some(e => f(n, e, kind(n, e)) && (hit = [n, e])));
+    if (find((n, e, k) => k.L && n.t[e].arm >= 0)) drop.add(hit[0].t[hit[1]]); // the line it rests on leads nowhere: the part it sits on holds it instead
+    else if (find((n, e, k) => k.S >= 0)) { const [n, e] = hit, k = kind(n, e); ride(n, k.j >= 0 ? runs(n, e, k.j) : k.S); }
+    else if (find((n, e) => hostAt(n, e))) { const [n, e] = hit, H = hostAt(n, e); hang(n, n.tips[e], H.p, H.q); }
+    else { const n = left.find(n => n.by?.some(c => X.has(c.n.s))); if (!n) break; const c = n.by.find(c => X.has(c.n.s)), x = X.get(c.n.s), p = c.n.tips[c.e]; hang(n, p, p.clone().applyMatrix4(x.m), x.q); } // a placed line rests an end on it
+  }
+  return X;
+}
+function carry(G, X) { // give each moved line its new points, worked out from how it lay when the grip was taken
+  const now = new Set();
+  for (const [s, x] of X) { const from = G.s0.get(s); if (!from) continue; let far = 0;
+    const to = from.map((g, k) => { const R = relOf(s.l[k]), o = s.o ?? ZERO, out = []; tN.copy(R).invert();
+      for (let i = 0; i < g.length; i += 4) { sa.set(g[i] + o[0], g[i + 1] + o[1], g[i + 2] + o[2]); const x0 = sa.x, y0 = sa.y, z0 = sa.z; sa.applyMatrix4(R).applyMatrix4(x.m).applyMatrix4(tN);
+        far = Math.max(far, Math.abs(sa.x - x0), Math.abs(sa.y - y0), Math.abs(sa.z - z0)); out.push(sa.x - o[0], sa.y - o[1], sa.z - o[2], g[i + 3]); } return out; });
+    if (far < 2e-6) continue; s.s = to; meshFor(s, 0); now.add(s); }
+  for (const s of G.was ?? []) if (!now.has(s)) { s.s = G.s0.get(s); meshFor(s, 0); }
+  G.was = now;
+}
+function bake(G) { const geo = []; for (const s of G.was ?? []) { s.s = s.s.map(g => g.map(v => +v.toFixed(5))); meshFor(s, 0); geo.push({s, from: G.s0.get(s), to: s.s}); } return geo; } // settle the new points for good; gives the undo record
+const since = G => { const Mm = rel.map((r, i) => r.clone().multiply(G.rel0[i])); return [Mm, Mm.map(m => new THREE.Quaternion().setFromRotationMatrix(m))]; }; // how far each link has come since the grip
 
 // ---------- posing the arm ----------
 const JN = {shoulder_pan: 'Shoulder turn', shoulder_lift: 'Shoulder lift', elbow_flex: 'Elbow', wrist_flex: 'Wrist bend', wrist_roll: 'Wrist roll', gripper: 'Jaw'}, deg = r => Math.round(r * 180 / Math.PI);
@@ -405,18 +592,19 @@ function setPose(qs) { // qs: one angle per link, in radians. Held inside each j
   links.forEach((L, i) => { if (L.parent < 0) return; L.q = Math.max(L.lo, Math.min(L.hi, qs[i])); L.spin.quaternion.setFromAxisAngle(L.axis, L.q); });
   model.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
   links.forEach((L, i) => { const now = inv.clone().multiply(L.spin.matrixWorld); L.homeInv ??= now.clone().invert(); (rel[i] ??= new THREE.Matrix4()).copy(now).multiply(L.homeInv); }); // the first call is at the file pose, and fixes "home"
-  strokes.forEach(seat); if (cur?.st) seat(cur.st); if (angs.length) angles();
+  strokes.forEach(seat); if (cur?.st) seat(cur.st); if (glue) carry(glue, settle(glue, ...since(glue))); if (angs.length) angles(); lengths();
   for (const r of $('poseP').querySelectorAll('input')) { const L = links[+r.dataset.j]; r.value = deg(L.q); r.nextElementSibling.textContent = String(deg(L.q)).replace('-', '−') + '°'; }
   draw();
 }
-function posed(from) { const to = links.map(l => l.q); if (from.some((q, i) => Math.abs(q - to[i]) > 1e-6)) { did({q: {from, to}}); axesSoon(); } } // one undo step per drag
+function posed(from) { const to = links.map(l => l.q), G = glue; glue = null; // one undo step per drag, with the lines that followed the arm in it
+  if (from.some((q, i) => Math.abs(q - to[i]) > 1e-6)) { did({q: {from, to}, geo: G ? bake(G) : []}); axesSoon(); } else if (G) { carry(G, new Map()); draw(); } }
 function poseUI() { // one slider per joint, in degrees, stopping at the joint's limits
   $('poseP').innerHTML = links.map((L, i) => L.parent < 0 ? '' : `<label class="jr"><span>${JN[L.joint] ?? L.joint}</span><input type="range" data-j="${i}" min="${Math.ceil(L.lo * 180 / Math.PI)}" max="${Math.floor(L.hi * 180 / Math.PI)}" step="1"><output></output></label>`).join('') + '<button id="rest">Back to the starting pose</button>';
 }
 let slideFrom = null;
-$('poseP').addEventListener('input', e => { const i = +e.target.dataset.j; slideFrom ??= links.map(l => l.q); const qs = links.map(l => l.q); qs[i] = e.target.value * Math.PI / 180; setPose(qs); hint(jointText(links[i])); });
+$('poseP').addEventListener('input', e => { const i = +e.target.dataset.j; if (!slideFrom) { slideFrom = links.map(l => l.q); glue = grip(); } const qs = links.map(l => l.q); qs[i] = e.target.value * Math.PI / 180; setPose(qs); hint(jointText(links[i])); });
 $('poseP').addEventListener('change', () => { if (slideFrom) { posed(slideFrom); slideFrom = null; } });
-$('poseP').addEventListener('click', e => { if (e.target.id !== 'rest') return; const from = links.map(l => l.q); setPose(links.map(l => l.q0)); posed(from); hint('Arm back in its starting pose.', 4000); });
+$('poseP').addEventListener('click', e => { if (e.target.id !== 'rest') return; const from = links.map(l => l.q); glue = grip(); setPose(links.map(l => l.q0)); posed(from); hint('Arm back in its starting pose.', 4000); });
 
 // ---------- arrow pad: nudge what the move tool has hold of along the nearest axis ----------
 let axesT; const axesSoon = () => { clearTimeout(axesT); axesT = setTimeout(() => { buildAxes(); draw(); }, 350); };
@@ -490,7 +678,7 @@ const up = e => {
   if (e.pointerId === drawing) { drawing = null; end(e.type === 'pointercancel'); if (e.pointerType === 'pen') penAt = Date.now(); }
   if (orbit?.id === e.pointerId) { orbit = null; save(); }
   if (touches.delete(e.pointerId) && !touches.size) { if (tap?.n === 2 && tap.moved < 14 && Date.now() - tap.t < 300) undo();
-    else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && fromLine) planeFrom(tap.x, tap.y, 26); else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && tool === 'angle') pick(tap.x, tap.y, 26);
+    else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && fromLine) planeFrom(tap.x, tap.y, 26); else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && tool !== 'erase' && tagAt(tap.x, tap.y)) openEd(tagAt(tap.x, tap.y)); else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && tool === 'angle') pick(tap.x, tap.y, 26);
     else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && tool === 'move') { const s = strokeAt(tap.x, tap.y, 26); selectM(s ?? 'model'); hint(s ? 'Line picked. Use the arrows, or drag it with the Pencil.' : 'Model picked. Use the arrows, or drag it with the Pencil.', 5000); } tap = null; save(); }
 };
 for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, up);
@@ -507,8 +695,8 @@ function closeMenus() { for (const m of ['view', 'more']) { $(m + 'M').hidden = 
 const SIDE = [['points', 'pointM', 'pt'], ['planes', 'planeM', 'eq']];
 for (const [b, m, i] of SIDE) $(b).onclick = () => { const was = $(m).hidden; closeMenus(); $(m).hidden = !was; $(b).setAttribute('aria-expanded', was); if (was && matchMedia('(pointer:fine)').matches) $(i).focus(); };
 for (const m of ['view', 'more']) $(m).onclick = () => { const was = $(m + 'M').hidden; closeMenus(); $(m + 'M').hidden = !was; $(m).setAttribute('aria-expanded', was); };
-const TIP = {pen: 'Draw freehand. Start or end on a line you already drew and it joins onto it.', line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it.', angle: 'Tap two lines to get the angle between them. Angles stay on screen. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Drawings stay on their part.'};
-$('tools').onclick = e => { const b = e.target.closest('button'); if (b) { const again = tool === b.dataset.t; tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; setMode(mode);
+const TIP = {pen: 'Draw freehand. Start or end on a line you already drew and it joins onto it.', line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it. Tap its length to type a new one.', angle: 'Tap two lines to get the angle between them. Tap an angle’s number to type a new one. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Lines that touch the arm go with it.'};
+$('tools').onclick = e => { const b = e.target.closest('button'); if (b) { const again = tool === b.dataset.t; tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; closeEd(); setMode(mode);
   if (again && tool === 'angle' && angs.length) { angs = []; angles(); save(); hint('Angles cleared.', 3000); } else hint(TIP[tool] ?? '', 7000); } };
 function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move' && tool !== 'look'; $('poseP').hidden = tool !== 'pose' || !links.length; draw(); }
 function recentre() { anchor.copy(view.t); $('depth').value = 0; dv = 0; }
@@ -547,7 +735,7 @@ $('finger').onclick = () => { setFinger(!fingerDraw); closeMenus(); hint(fingerD
 // ---------- models ----------
 function addMesh(geo, col, into = model, link = -1) {
   geo = toCreasedNormals(geo, .6); geo.boundsTree = new MeshBVH(geo);
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color: col, roughness: .6, side: THREE.DoubleSide})); m.raycast = acceleratedRaycast; m.userData.link = link; into.add(m); solid.push(m);
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color: col, roughness: .6, side: THREE.DoubleSide})); m.raycast = acceleratedRaycast; m.userData.link = link; into.add(m); solid.push(m); geo.computeBoundingBox(); links[link]?.ms.push(m);
 }
 function wipeModel() { model.traverse(o => o.geometry?.dispose()); model.clear(); solid = []; links = []; rel = []; }
 function frame() {
@@ -560,14 +748,14 @@ async function loadArm() {
   if (!armData) {
     const r = await fetch('arm.json'); if (!r.ok) throw Error(r.status);
     const rd = r.body.getReader(), parts = []; let n = 0;
-    for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length; $('lp').value = Math.min(1, n / 1562460); }
+    for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length; if ($('lp')) $('lp').value = Math.min(1, n / 1562460); } // the loading bar is gone if the page opened on a file of yours
     armData = JSON.parse(await new Blob(parts).text());
   }
   wipeModel(); const U = armData.unitsPerMetre;
   for (const [i, L] of armData.links.entries()) { // each link: a group placed where its joint sits on the parent, holding a group that the joint turns
     const seatG = new THREE.Group(), spin = new THREE.Group(); seatG.add(spin);
     if (L.parent < 0) model.add(seatG); else { seatG.position.set(...L.xyz); seatG.quaternion.setFromEuler(new THREE.Euler(...L.rpy, 'ZYX')); links[L.parent].spin.add(seatG); }
-    links.push({name: L.name, joint: L.joint, parent: L.parent, axis: V(...(L.axis ?? [0, 0, 1])).normalize(), lo: L.lo ?? 0, hi: L.hi ?? 0, q0: L.q0 ?? 0, q: L.q0 ?? 0, spin});
+    links.push({name: L.name, joint: L.joint, parent: L.parent, axis: V(...(L.axis ?? [0, 0, 1])).normalize(), lo: L.lo ?? 0, hi: L.hi ?? 0, q0: L.q0 ?? 0, q: L.q0 ?? 0, spin, ms: []});
     for (const p of L.parts) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(p.pos)), v => v / U), 3));
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(p.idx)), 1)); addMesh(g, p.servo ? 0x33383d : 0xffc814, spin, i);
@@ -608,7 +796,7 @@ async function use(job, resetView = true) {
   if (d) { for (const s of d.strokes) show(meshFor({c: s.c, s: s.s, ...(s.o && {o: s.o}), ...(s.d && {d: true}), l: s.l ?? stuckTo(s)})); if (d.view) { view = {...d.view, t: V(...d.view.t)}; recentre(); } armMode = d.arm ?? 0; }
   if (d?.pose?.length === links.length && links.length) setPose(d.pose);
   angs = (d?.ang ?? []).map(p => p.map(i => strokes[i])).filter(p => p[0] && p[1]); angles();
-  if (d?.off) setOff(V(...d.off)); axesOn = d?.axes ?? true; $('axes').setAttribute('aria-pressed', axesOn);
+  if (d?.off) setOff(V(...d.off)); axesOn = d?.axes ?? true; $('axes').setAttribute('aria-pressed', axesOn); lensOn = d?.len ?? true; $('lenB').setAttribute('aria-pressed', lensOn); closeEd(); glue = null;
   buildAxes(); for (const q of d?.planes ?? []) { const p = makePlane(q); showP(p); if (q.on) setWork(p, true); if (q.hid) vis(p, true); } for (const q of d?.points ?? []) { const p = makePoint(q.slice(0, 3)); showP(p); if (q[3]) vis(p, true); }
   setMode(mode);
   setArm(armMode); sync();
@@ -625,7 +813,7 @@ $('back').onclick = async () => { closeMenus(); await saveNow(); await use(loadA
 let dbp; const idb = () => dbp ??= new Promise((ok, no) => { const r = indexedDB.open('so101-sketch', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = no; });
 async function db(op, key, val) { try { const s = (await idb()).transaction('k', op === 'get' ? 'readonly' : 'readwrite').objectStore('k'), q = op === 'get' ? s.get(key) : s.put(val, key); return await new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = no; }); } catch { return null; } }
 let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 400); };
-const saveNow = () => { clearTimeout(saveT); if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, l: s.l, ...(s.o?.some(Boolean) && {o: s.o}), ...(s.d && {d: 1})})), ...(links.length && {pose: links.map(l => l.q)}), ...(angs.length && {ang: angs.map(p => p.map(s => strokes.indexOf(s)))}), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true}), ...(p.hid && {hid: true})})), points: planes.filter(p => p.pt).map(p => p.hid ? [...p.pt, 1] : p.pt)}); };
+const saveNow = () => { clearTimeout(saveT); if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, l: s.l, ...(s.o?.some(Boolean) && {o: s.o}), ...(s.d && {d: 1})})), ...(links.length && {pose: links.map(l => l.q)}), ...(angs.length && {ang: angs.map(p => p.map(s => strokes.indexOf(s)))}), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, ...(!lensOn && {len: false}), planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true}), ...(p.hid && {hid: true})})), points: planes.filter(p => p.pt).map(p => p.hid ? [...p.pt, 1] : p.pt)}); };
 addEventListener('pagehide', saveNow); document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
 // ---------- saving files ----------
