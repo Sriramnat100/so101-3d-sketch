@@ -6,7 +6,9 @@
 // Left/right and up/down come straight from where the hand is in the picture.
 // Depth comes from how big the hand looks, which is coarse: expect a centimetre or two of wobble.
 
-const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';
+// Pinned to 0.10.35 on purpose: from 1.0 on, this library reports usage metrics to Google with no way to turn that off.
+// 0.10.35 has no such reporting, and still works on older iPads (it ships a fallback for browsers without WASM SIMD).
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const HFOV = 70 * Math.PI / 180; // assumed width of the camera's view. Only sets the overall scale, which Reach adjusts anyway.
 const REACH = 0.5;               // metres of hand travel that cross the visible height of the scene
