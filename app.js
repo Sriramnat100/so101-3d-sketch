@@ -249,12 +249,20 @@ function begin(x, y, pr) {
   cur = {st: {c: color, s: [[]], l: [-1]}, x, y, last: anchor.clone(), wasOn: null, raw: [x, y, pr]};
   meshFor(cur.st); ink.add(cur.st.g); point(x, y, pr);
 }
+function snap(x, y, skip) { // line tool: the spot on a line already drawn that the pointer is on, if any. Close to one of its ends, the end wins
+  let s = null, bd = 14, k = 0; const p = V(); for (const t of strokes) { if (t === skip) continue; const d = near(t, x, y, bd); if (d !== null) { s = t; bd = d; p.copy(nearAt); k = nearK; } }
+  if (!s) return null; let ed = 16;
+  for (const [i, t] of tips(s).entries()) { const q = sb.copy(t.add(off)).project(cam), d = Math.hypot((q.x + 1) / 2 * innerWidth - x, (1 - q.y) / 2 * innerHeight - y); if (d < ed) { ed = d; p.copy(t); k = i ? s.s.length - 1 : 0; } }
+  return {p, l: s.l?.[k] ?? -1, s};
+}
 function point(x, y, pr) {
   const base = +$('size').value / 2000, r = base * (.45 + 1.1 * pr);
-  let p, on = false, li;
-  if (work) { aim(x, y); p = ray.ray.intersectPlane(wp.set(work.n, -work.k), V()); if (!p || p.distanceTo(cam.position) > 10) return; li = -1; } // the whole plane, not just the square that is drawn
+  let p, on = false, li, sn = tool === 'line' ? snap(x, y, cur.fromS) : null;
+  if (sn && work && Math.abs(wp.set(work.n, -work.k).distanceToPoint(sn.p)) > 5e-4) sn = null; // drawing on a plane: only join lines that lie in it
+  if (sn) { p = sn.p; li = work ? -1 : sn.l; if (!cur.st.s[0].length) { cur.from = p.clone(); cur.fromS = sn.s; hint('Starting from that line.', 2500); } } // the new line joins the old one, and stays with the same part of the arm
+  else if (work) { aim(x, y); p = ray.ray.intersectPlane(wp.set(work.n, -work.k), V()); if (!p || p.distanceTo(cam.position) > 10) return; li = -1; } // the whole plane, not just the square that is drawn
   else if (mode === 'arm') { const h = onArm(x, y); if (h) { on = true; li = h.link; p = h.exact ? h.p : h.p.addScaledVector(h.n, r * .5); } }
-  p ??= onPlane(x, y, mode === 'air' ? anchor : cur.last); if (!p) return;
+  p ??= onPlane(x, y, cur.from ?? (mode === 'air' ? anchor : cur.last)); if (!p) return; // a line begun on another line stays at that line's depth
   const segs = cur.st.s, ls = cur.st.l; let seg = segs.at(-1);
   // A piece belongs to the link it is drawn on, and is stored as if the arm were in its file pose, so it follows that link when you pose the arm.
   const keep = (g, w, l, rad) => { const q = sa.copy(w).sub(off).applyMatrix4(tM.copy(relOf(l)).invert()); g.push(q.x, q.y, q.z, rad); };
@@ -298,7 +306,7 @@ function end(cancel) {
     let ids = k.st.s.map((_, i) => i).filter(i => k.st.s[i].length > 4); if (!ids.length) ids = [0]; /* drop stray dots left where a stroke changed depth or link */
     k.st.l = ids.map(i => k.st.l[i]); k.st.s = ids.map(i => k.st.s[i].map(v => +v.toFixed(5))); meshFor(k.st); show(k.st); did({add: [k.st]}); } else draw();
 }
-const sa = V(), sb = V(), nearAt = V(), ZERO = [0, 0, 0];
+const sa = V(), sb = V(), nearAt = V(), ZERO = [0, 0, 0]; let nearK = 0; // nearK: which piece of the stroke nearAt is on
 const at = (v, s, k, i) => { const g = s.s[k], o = s.o ?? ZERO; return v.set(g[i] + o[0], g[i + 1] + o[1], g[i + 2] + o[2]).applyMatrix4(relOf(s.l?.[k])); }; // a stroke point where it is now, in the model's frame
 const scr = (v, s, k, i) => { at(v, s, k, i).add(off).project(cam); v.x = (v.x + 1) / 2 * innerWidth; v.y = (1 - v.y) / 2 * innerHeight; };
 const tips = s => [at(V(), s, 0, 0), at(V(), s, s.s.length - 1, s.s.at(-1).length - 4)]; // its two ends
@@ -308,7 +316,7 @@ function near(s, x, y, R) { // is the stroke within R pixels of this spot on scr
     const dx = sb.x - sa.x, dy = sb.y - sa.y, k = Math.max(0, Math.min(1, ((x - sa.x) * dx + (y - sa.y) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(sa.x + dx * k - x, sa.y + dy * k - y);
     if (d < best) { best = d; hit = [n, i, j, k]; } }
   if (!hit) return null; const [n, i, j, k] = hit;
-  nearAt.copy(at(sa, s, n, i)).lerp(at(sb, s, n, j), k).add(off); return best;
+  nearK = n; nearAt.copy(at(sa, s, n, i)).lerp(at(sb, s, n, j), k).add(off); return best;
 }
 function strokeAt(x, y, R) { cam.updateMatrixWorld(); let best = null, bd = R; for (const s of strokes) { const d = near(s, x, y, bd); if (d !== null) { best = s; bd = d; } } return best; }
 function wipe(x, y) { for (const s of [...strokes]) if (near(s, x, y, 12) !== null) { hide(s); cur.erase.push(s); draw(); } }
@@ -464,7 +472,7 @@ function closeMenus() { for (const m of ['view', 'more']) { $(m + 'M').hidden = 
 const SIDE = [['points', 'pointM', 'pt'], ['planes', 'planeM', 'eq']];
 for (const [b, m, i] of SIDE) $(b).onclick = () => { const was = $(m).hidden; closeMenus(); $(m).hidden = !was; $(b).setAttribute('aria-expanded', was); if (was && matchMedia('(pointer:fine)').matches) $(i).focus(); };
 for (const m of ['view', 'more']) $(m).onclick = () => { const was = $(m + 'M').hidden; closeMenus(); $(m + 'M').hidden = !was; $(m).setAttribute('aria-expanded', was); };
-const TIP = {angle: 'Tap two lines to get the angle between them. Angles stay on screen. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Drawings stay on their part.'};
+const TIP = {line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it.', angle: 'Tap two lines to get the angle between them. Angles stay on screen. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Drawings stay on their part.'};
 $('tools').onclick = e => { const b = e.target.closest('button'); if (b) { const again = tool === b.dataset.t; tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; setMode(mode);
   if (again && tool === 'angle' && angs.length) { angs = []; angles(); save(); hint('Angles cleared.', 3000); } else hint(TIP[tool] ?? '', 7000); } };
 function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move' && tool !== 'look'; $('poseP').hidden = tool !== 'pose' || !links.length; draw(); }
