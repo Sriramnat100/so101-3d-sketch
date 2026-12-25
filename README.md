@@ -24,7 +24,7 @@ Live: https://sriramnat100.github.io/so101-3d-sketch/
 | Draw on a plane | In the Plot equation list, tap "Draw on". Every line then lands on that plane until you tap the yellow chip to stop. |
 | Swipe feel | "..." menu: "Turn speed" cycles slow, normal, fast, very fast. "Flip swipe direction" makes a swipe turn the view the opposite way. Both are remembered on the device. |
 | Hide | The eye button next to each plane or point hides it. A hidden plane is not drawn and the pen passes through it. |
-| Angle | Pick the angle tool and tap two lines. It draws the arc at the corner and shows the number. Angles stay on screen and follow their lines. Tap an angle's number to type a new one: "Set angle" swings the line whose far end is freer, "Label only" just renames it (a number, or a name like x or θ). Tap the same two lines to remove one, or tap the angle tool again to clear them all. |
+| Angle | Pick the angle tool and tap two lines. It draws the arc at the corner and shows the number. Angles stay on screen and follow their lines. Tap an angle's number to type a new one: "Set angle" swings the line whose far end is freer, "Label only" just renames it (a number, or a name like x or θ). "Delete" takes that one angle off; its lines stay. Tap the same two lines to remove one, or tap the angle tool again to clear them all. |
 | Save | "..." menu: save a picture (PNG) or a 3D file (GLB). |
 
 ## Files
