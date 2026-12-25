@@ -114,9 +114,10 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 <div class="grp" id="modes"><button data-m="arm" aria-pressed="true">On arm</button><button data-m="air" aria-pressed="false">In air</button></div>
 <div class="grp" id="cols"></div>
 <label class="grp">Size<input id="size" type="range" min="1" max="14" step=".5" value="3"></label>
+<div class="grp"><button id="dash" aria-pressed="false" aria-label="Dashed line"><svg viewBox="0 0 24 24"><path d="M2.5 12h4.5M9.75 12h4.5M17 12h4.5"/></svg></button></div>
 <div class="grp"><button id="undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3"/></svg></button><button id="redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 000 10h3"/></svg></button></div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
 <!-- Bump v= whenever app.js changes, so browsers never pair a new page with an old cached script. -->
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body></html>

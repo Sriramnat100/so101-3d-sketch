@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {toCreasedNormals} from 'three/addons/utils/BufferGeometryUtils.js';
+import {toCreasedNormals, mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {MeshBVH, acceleratedRaycast} from 'bvh';
 
 // World units are metres, Z is up (same as the arm's URDF).
@@ -170,6 +170,20 @@ function setWork(p, quiet) {
 const mats = {};
 const mat = c => mats[c] ??= new THREE.MeshLambertMaterial({color: c === 'ink' ? css('ink') : c});
 const SIDES = 8;
+function dashes(p) { // cut one piece of a line, flat [x,y,z,radius,...], into its dashes
+  const n = p.length / 4; if (n < 2) return [p];
+  const L = [0]; let r = p[3]; for (let i = 1; i < n; i++) { L.push(L[i - 1] + Math.hypot(p[i * 4] - p[i * 4 - 4], p[i * 4 + 1] - p[i * 4 - 3], p[i * 4 + 2] - p[i * 4 - 2])); r += p[i * 4 + 3]; }
+  const len = L[n - 1]; r /= n; let on = Math.max(.003, r * 8), gap = Math.max(.0025, r * 6); // dash and gap grow with the line's thickness
+  if (n === 2) { const k = Math.max(1, Math.round((len + gap) / (on + gap))); if (k === 1) return [p]; const f = len / (k * on + (k - 1) * gap); on *= f; gap *= f; } // a straight line begins and ends on a dash
+  const at = d => { let i = 1; while (i < n - 1 && L[i] < d) i++; const t = L[i] > L[i - 1] ? (d - L[i - 1]) / (L[i] - L[i - 1]) : 0, a = i * 4 - 4; return [0, 1, 2, 3].map(j => p[a + j] + (p[a + 4 + j] - p[a + j]) * t); };
+  const out = [];
+  for (let a = 0; a < len - 1e-9; a += on + gap) { const b = Math.min(len, a + on), d = at(a); for (let i = 0; i < n; i++) if (L[i] > a + 1e-9 && L[i] < b - 1e-9) d.push(p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]); d.push(...at(b)); out.push(d); }
+  return out.length ? out : [p];
+}
+function shape(s, i) { // the solid for piece i of a stroke: one tube, or its dashes joined into one mesh
+  if (!s.d) return tube(s.s[i]); const parts = dashes(s.s[i]).map(tube); if (parts.length === 1) return parts[0];
+  const g = mergeGeometries(parts); parts.forEach(q => q.dispose()); return g;
+}
 function tube(p) { // p: flat [x,y,z,radius,...] -> round tube with round ends
   const n = p.length / 4, P = [], pos = [], nor = [], idx = [];
   for (let i = 0; i < n; i++) P.push([V(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]), p[i * 4 + 3]]);
@@ -194,7 +208,7 @@ function tube(p) { // p: flat [x,y,z,radius,...] -> round tube with round ends
 function meshFor(s, from = 0) { // (re)build tubes from piece number `from` on
   s.g ??= new THREE.Group(); s.l ??= s.s.map(() => -1);
   while (s.g.children.length && s.g.children.at(-1).userData.k >= from) { const m = s.g.children.at(-1); m.geometry.dispose(); s.g.remove(m); }
-  for (let i = from; i < s.s.length; i++) if (s.s[i].length) { const m = new THREE.Mesh(tube(s.s[i]), mat(s.c)); m.userData.k = i; m.matrixAutoUpdate = false; s.g.add(m); }
+  for (let i = from; i < s.s.length; i++) if (s.s[i].length) { const m = new THREE.Mesh(shape(s, i), mat(s.c)); m.userData.k = i; m.matrixAutoUpdate = false; s.g.add(m); }
   return seat(s);
 }
 function seat(s) { // put each piece where its link is now
@@ -202,9 +216,9 @@ function seat(s) { // put each piece where its link is now
 }
 const show = s => { strokes.push(s); ink.add(s.g); }, hide = s => { strokes.splice(strokes.indexOf(s), 1); ink.remove(s.g); };
 function did(op) { undoS.push(op); redoS = []; sync(); }
-function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } if (o.q) { setPose(o.q.from); buildAxes(); } redoS.push(o); sync(); }
-function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } if (o.q) { setPose(o.q.to); buildAxes(); } undoS.push(o); sync(); }
-function sync() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clear').disabled = !strokes.length; clearSel(); angles(); if (msel !== 'model') strokes.includes(msel) ? paint(msel, hi) : msel = 'model'; listPlanes(); draw(); save(); }
+function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } if (o.q) { setPose(o.q.from); buildAxes(); } o.dash?.forEach(flipDash); redoS.push(o); sync(); }
+function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } if (o.q) { setPose(o.q.to); buildAxes(); } o.dash?.forEach(flipDash); undoS.push(o); sync(); }
+function sync() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clear').disabled = !strokes.length; clearSel(); angles(); if (msel !== 'model') strokes.includes(msel) ? paint(msel, hi) : msel = 'model'; dashUI(); listPlanes(); draw(); save(); }
 function setOff(v) { off.copy(v); model.position.copy(off); ink.position.copy(off); marks.position.copy(off); $('home0').hidden = off.lengthSq() < 1e-10; }
 const posOf = w => w === 'model' ? off.clone() : V(...(w.o ?? [0, 0, 0]));
 function setPos(w, v) { if (w === 'model') setOff(v); else { w.o = v.toArray(); seat(w); if (angs.length) angles(); } }
@@ -246,7 +260,7 @@ function begin(x, y, pr) {
     const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, h ?? home.t.clone().add(off)); aim(x, y);
     const p0 = h ?? ray.ray.intersectPlane(pl, V()); if (p0) cur = {mv: {w, from: posOf(w), pl, p0}}; return;
   }
-  cur = {st: {c: color, s: [[]], l: [-1]}, x, y, last: anchor.clone(), wasOn: null, raw: [x, y, pr]};
+  cur = {st: {c: color, s: [[]], l: [-1], ...(dashed && {d: true})}, x, y, last: anchor.clone(), wasOn: null, raw: [x, y, pr]};
   meshFor(cur.st); ink.add(cur.st.g); point(x, y, pr);
 }
 function snap(x, y, skip) { // line tool: the spot on a line already drawn that the pointer is on, if any. Close to one of its ends, the end wins
@@ -335,7 +349,14 @@ function measure(a, b) { // draws the angle between two lines; null if one of th
   showAngle(apart ? A.e[c[0]] : A.e[c[0]].clone().add(B.e[c[1]]).multiplyScalar(.5), u, v, apart);
   return {deg: u.angleTo(v) * 180 / Math.PI, bent: A.len > u.length() * 1.15 || B.len > v.length() * 1.15};
 }
-function selectM(w) { if (msel !== 'model') paint(msel, mat(msel.c)); msel = w; if (w !== 'model') paint(w, hi); draw(); }
+function selectM(w) { if (msel !== 'model') paint(msel, mat(msel.c)); msel = w; if (w !== 'model') paint(w, hi); dashUI(); draw(); }
+// Dashed lines. The switch sets how new lines are drawn; with a line picked by the move tool it flips that line instead.
+let dashed = false; const flipDash = s => { s.d = !s.d; meshFor(s, 0); };
+function dashUI() { $('dash').setAttribute('aria-pressed', tool === 'move' && msel !== 'model' ? !!msel.d : dashed); }
+$('dash').onclick = () => {
+  if (tool === 'move' && msel !== 'model') { const w = msel; flipDash(w); did({dash: [w]}); hint(w.d ? 'That line is dashed now.' : 'That line is solid now.', 4000); return; }
+  dashed = !dashed; dashUI(); hint(dashed ? 'New lines will be dashed. To change a line you already drew, pick it with the move tool, then tap this.' : 'New lines will be solid.', 6000);
+};
 function showAngle(P, u, v, apart) { // the arc, a faint wedge and the number, drawn at the corner P between directions u and v
   const th = u.angleTo(v), R = Math.max(.008, Math.min(.06, .3 * Math.min(u.length(), v.length()))), a = u.clone().normalize(), b = v.clone().normalize();
   const over = o => ({color: HI, transparent: true, depthTest: false, depthWrite: false, ...o}), add = (g, o, order = 3) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial(over(o))); m.renderOrder = order; marks.add(m); };
@@ -570,7 +591,7 @@ async function use(job, resetView = true) {
   work = null; [...planes].forEach(hideP); planeN = 0; setOff(V(0, 0, 0));
   poseUI(); setPose(links.map(l => l.q0)); // file pose first: that is the pose saved drawings are stored in
   frame(); const d = await db('get', 'doc:' + modelName);
-  if (d) { for (const s of d.strokes) show(meshFor({c: s.c, s: s.s, ...(s.o && {o: s.o}), l: s.l ?? stuckTo(s)})); if (d.view) { view = {...d.view, t: V(...d.view.t)}; recentre(); } armMode = d.arm ?? 0; }
+  if (d) { for (const s of d.strokes) show(meshFor({c: s.c, s: s.s, ...(s.o && {o: s.o}), ...(s.d && {d: true}), l: s.l ?? stuckTo(s)})); if (d.view) { view = {...d.view, t: V(...d.view.t)}; recentre(); } armMode = d.arm ?? 0; }
   if (d?.pose?.length === links.length && links.length) setPose(d.pose);
   angs = (d?.ang ?? []).map(p => p.map(i => strokes[i])).filter(p => p[0] && p[1]); angles();
   if (d?.off) setOff(V(...d.off)); axesOn = d?.axes ?? true; $('axes').setAttribute('aria-pressed', axesOn);
@@ -590,7 +611,7 @@ $('back').onclick = async () => { closeMenus(); await saveNow(); await use(loadA
 let dbp; const idb = () => dbp ??= new Promise((ok, no) => { const r = indexedDB.open('so101-sketch', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = no; });
 async function db(op, key, val) { try { const s = (await idb()).transaction('k', op === 'get' ? 'readonly' : 'readwrite').objectStore('k'), q = op === 'get' ? s.get(key) : s.put(val, key); return await new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = no; }); } catch { return null; } }
 let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 400); };
-const saveNow = () => { clearTimeout(saveT); if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, l: s.l, ...(s.o?.some(Boolean) && {o: s.o})})), ...(links.length && {pose: links.map(l => l.q)}), ...(angs.length && {ang: angs.map(p => p.map(s => strokes.indexOf(s)))}), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true}), ...(p.hid && {hid: true})})), points: planes.filter(p => p.pt).map(p => p.hid ? [...p.pt, 1] : p.pt)}); };
+const saveNow = () => { clearTimeout(saveT); if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, l: s.l, ...(s.o?.some(Boolean) && {o: s.o}), ...(s.d && {d: 1})})), ...(links.length && {pose: links.map(l => l.q)}), ...(angs.length && {ang: angs.map(p => p.map(s => strokes.indexOf(s)))}), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true}), ...(p.hid && {hid: true})})), points: planes.filter(p => p.pt).map(p => p.hid ? [...p.pt, 1] : p.pt)}); };
 addEventListener('pagehide', saveNow); document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
 // ---------- saving files ----------

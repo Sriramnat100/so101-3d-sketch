@@ -12,6 +12,7 @@ Live: https://sriramnat100.github.io/so101-3d-sketch/
 |---|---|
 | Draw | Pencil draws on the arm or in the air. One finger turns the view, two fingers move and zoom. |
 | Straight line | The line tool. Start or end on a line you already drew and the new line joins onto it (onto its end, if you are close to one). |
+| Dashed lines | The dashed button next to Size. On: new pen and straight lines are dashed. To change a line you already drew, pick it with the move tool, then tap the button. |
 | Look around | The round-arrow tool: drag turns the view (handy with a mouse), Shift-drag slides it. The arrow pad steps the camera round the arm in 15° steps and the middle button resets the view. With a mouse, right-drag also turns and the wheel zooms. |
 | Pose the arm | The jointed-arm tool: drag a part to bend it at its own joint, or use the six sliders. Joints stop at the real SO-101 limits. Lines drawn on a part stay on that part. "Back to the starting pose" undoes it all. |
 | Axes | X (red), Y (green) and Z (blue) run from the origin across the whole floor grid, with ticks and numbers in mm. Turn them off in the "..." menu. |
