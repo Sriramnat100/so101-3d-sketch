@@ -26,14 +26,18 @@ button:disabled{opacity:.3}
 h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none!important}
 .menu{position:fixed;top:72px;right:12px;width:250px;background:var(--panel);border-radius:16px;padding:6px;display:grid;box-shadow:0 8px 30px #0003}
 .menu button{justify-content:flex-start}
-#planeM{width:290px;gap:6px;padding:10px}
-#pf{display:flex;gap:6px}
-#eq{flex:1;height:44px;border-radius:12px;border:2px solid var(--grid);background:var(--bg);color:var(--ink);font:inherit;padding:0 12px;-webkit-user-select:text;user-select:text}
-#pf button{background:var(--on);color:var(--onink);justify-content:center;font-weight:700}
+#plot{position:fixed;left:12px;top:72px;flex-direction:column}
+#plot button{justify-content:flex-start}
+.menu.side{left:12px;right:auto;top:176px;width:300px;max-width:calc(100% - 24px);gap:6px;padding:10px}
+.pf{display:flex;gap:6px}
+.pf input{flex:1;height:44px;border-radius:12px;border:2px solid var(--grid);background:var(--bg);color:var(--ink);font:inherit;padding:0 12px;-webkit-user-select:text;user-select:text}
+.pf button{background:var(--on);color:var(--onink);justify-content:center;font-weight:700}
 .tip{margin:0 4px;color:var(--mute);font-size:13px}.tip.bad{color:light-dark(#b3140e,#ff8a84)}
 .row{display:flex;align-items:center;gap:10px;padding-left:8px;font-variant-numeric:tabular-nums}
 .row i{width:14px;height:14px;border-radius:4px;background:var(--k);flex:none}.row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row button{justify-content:center}
+.row button{justify-content:center}.row .on{background:var(--bg);font-size:14px;font-weight:700}.row .on[aria-pressed=true]{background:var(--on);color:var(--onink)}
+#lockRow{flex:0 0 100%;display:flex;justify-content:center}
+#lock{pointer-events:auto;background:var(--on);color:var(--onink);font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
 </style>
 <canvas id="c" aria-label="3D drawing area"></canvas>
 <div id="top"><h1 id="name">SO-101</h1><div class="grp">
@@ -43,13 +47,19 @@ h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text
 <div class="menu" id="moreM" hidden>
 <button id="finger" aria-pressed="false">Draw with finger</button>
 <button id="axes" aria-pressed="true">Show axes (mm)</button>
-<button id="planes">Planes from an equation</button>
 <button id="home0" hidden>Put the model back</button>
 <button id="open">Open a 3D file (STL, OBJ, GLB)</button><button id="back" hidden>Back to the SO-101</button>
 <button id="glb" hidden>Save 3D file (GLB)</button><button id="png" hidden>Save picture</button>
 <button id="clear">Clear drawing</button></div>
-<div class="menu" id="planeM" hidden>
-<form id="pf"><input id="eq" type="text" aria-label="Plane equation in millimetres" placeholder="z = 50" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button>Add</button></form>
+<div class="grp" id="plot">
+<button id="points" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.2" fill="currentColor"/><path d="M12 14v6M7 20h10"/></svg>Plot point</button>
+<button id="planes" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 16l7-9h11l-7 9zM10 7v0"/></svg>Plot equation</button></div>
+<div class="menu side" id="pointM" hidden>
+<form class="pf" id="ptf"><input id="pt" type="text" aria-label="Point as x, y, z in millimetres" placeholder="100, 0, 150" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button>Add</button></form>
+<p class="tip" id="pttip">Type x, y, z in mm, like 100, 0, 150.</p>
+<div id="ptlist"></div></div>
+<div class="menu side" id="planeM" hidden>
+<form class="pf" id="pf"><input id="eq" type="text" aria-label="Plane equation in millimetres" placeholder="z = 50" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button>Add</button></form>
 <p class="tip" id="ptip">Units are mm. Try z = 50, x = -20 or x + y + z = 100.</p>
 <div id="plist"></div></div>
 <input id="file" type="file" hidden>
@@ -63,6 +73,8 @@ label.grp{align-items:center;padding:4px 14px;gap:10px}
 input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 #dep{position:fixed;right:12px;top:50%;translate:0 -50%;flex-direction:column;align-items:center;padding:10px 6px;font-size:13px}
 #dep input{writing-mode:vertical-lr;width:44px;height:200px}
+#pad{position:fixed;right:12px;top:50%;translate:0 -50%;display:grid;grid-template:repeat(3,48px)/repeat(3,48px);gap:2px;padding:6px}
+#pad button{min-width:0;width:48px;height:48px;padding:0}
 #msgRow{flex:0 0 100%;display:flex;justify-content:center;margin-bottom:10px}
 #msg{max-width:calc(100% - 16px);text-align:center;color:var(--mute);pointer-events:none;margin:0}
 #msg.big{color:var(--ink);background:var(--panel);font-weight:700;font-size:19px;padding:10px 18px;border-radius:14px;font-variant-numeric:tabular-nums}
@@ -72,8 +84,16 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 </style>
 <div class="grp" id="dep" hidden><span>Far</span><input id="depth" type="range" min="-100" max="100" value="0" aria-label="How far away the drawing plane is"><span>Near</span></div>
 <div id="load"><span id="lt">Loading the arm</span><progress id="lp" max="1" value="0"></progress></div>
+<div class="grp" id="pad" hidden>
+<button data-k="u" aria-label="Nudge up" style="grid-area:1/2"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+<button data-k="l" aria-label="Nudge left" style="grid-area:2/1"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+<button id="ctr" aria-label="Put it back where it started" style="grid-area:2/2"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg></button>
+<button data-k="r" aria-label="Nudge right" style="grid-area:2/3"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+<button data-k="d" aria-label="Nudge down" style="grid-area:3/2"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+</div>
 <div id="dock">
 <div id="msgRow"><p id="msg" role="status"></p></div>
+<div id="lockRow"><button id="lock" hidden></button></div>
 <div class="grp" id="tools">
 <button data-t="pen" aria-pressed="true" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
 <button data-t="line" aria-pressed="false" aria-label="Straight line"><svg viewBox="0 0 24 24"><path d="M6 18L18 6"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg></button>
