@@ -4,6 +4,19 @@ A Safari app for iPad. The SO-101 robot arm is loaded in, you draw on and around
 
 Source artifact: https://claude.ai/artifact/W59arf6qPT6Am3Saz7BJqi
 
+Live: https://sriramnat100.github.io/so101-3d-sketch/
+
+## What it can do
+
+| Tool | How |
+|---|---|
+| Draw | Pencil draws on the arm or in the air. One finger turns the view, two fingers move and zoom. |
+| Axes | X (red), Y (green) and Z (blue) run from the origin with ticks and numbers in mm. Turn them off in the "..." menu. |
+| Move the model | Pick the four-arrow tool and drag. It slides along the floor; seen from the side it moves up and down. Drawings on the model move with it. |
+| Planes | "..." menu, then "Planes from an equation". Type `z = 50` or `2x + y - z = 100` (mm). The pen sticks to a plane like it does to the arm. |
+| Angle | Pick the angle tool and tap two lines. |
+| Save | "..." menu: save a picture (PNG) or a 3D file (GLB). |
+
 ## Files
 
 | File | What it is |
