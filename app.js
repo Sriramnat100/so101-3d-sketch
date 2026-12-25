@@ -408,7 +408,12 @@ $('pad').addEventListener('click', e => { const b = e.target.closest('button'); 
 
 // ---------- Pencil draws, fingers move the view ----------
 let drawing = null, orbit = null, tap = null, penAt = 0; const touches = new Map();
-function turn(dx, dy) { view.az -= dx * .007; view.el = Math.max(-1.55, Math.min(1.55, view.el + dy * .007)); draw(); }
+// How the view answers a swipe: how fast it turns, and which way. Remembered on this device, for every drawing.
+let turnK = 1, flip = false; const SPEED = [[.5, 'slow'], [1, 'normal'], [2, 'fast'], [3.5, 'very fast']];
+function turn(dx, dy) { const k = .007 * turnK * (flip ? -1 : 1); view.az -= dx * k; view.el = Math.max(-1.55, Math.min(1.55, view.el + dy * k)); draw(); }
+function prefs(keep) { $('speed').textContent = 'Turn speed: ' + (SPEED.find(s => s[0] === turnK) ?? SPEED[1])[1]; $('flip').setAttribute('aria-pressed', flip); if (keep) db('put', 'prefs', {turnK, flip}); }
+$('speed').onclick = () => { turnK = SPEED[(SPEED.findIndex(s => s[0] === turnK) + 1) % SPEED.length][0]; prefs(true); hint('Tap again for the next speed. Swipe the view to try it.', 4000); }; // menu stays open so you can tap through the speeds
+$('flip').onclick = () => { flip = !flip; prefs(true); closeMenus(); hint(flip ? 'Swipes flipped: swipe left and the view turns the other way.' : 'Swipes back to normal.', 5000); };
 function pan(dx, dy) {
   const k = pxSize(view.t), m = V(1, 0, 0).applyQuaternion(cam.quaternion).multiplyScalar(-dx * k).add(V(0, 1, 0).applyQuaternion(cam.quaternion).multiplyScalar(dy * k));
   view.t.add(m); anchor.add(m); draw();
@@ -597,6 +602,7 @@ addEventListener('pagehide', saveNow); document.addEventListener('visibilitychan
 // ---------- start ----------
 mat('ink'); theme(); resize();
 try {
+  const pf = await db('get', 'prefs'); if (pf) { turnK = SPEED.some(s => s[0] === pf.turnK) ? pf.turnK : 1; flip = !!pf.flip; } prefs();
   const m = await db('get', 'model');
   try { await use(m ? () => loadFile(m.name, m.buf) : loadArm); } catch (x) { if (!m) throw x; await use(loadArm); }
   $('load').remove();

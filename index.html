@@ -24,7 +24,7 @@ button:disabled{opacity:.3}
 #top{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
 #top>*{pointer-events:auto}
 h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none!important}
-.menu{position:fixed;top:72px;right:12px;width:250px;background:var(--panel);border-radius:16px;padding:6px;display:grid;box-shadow:0 8px 30px #0003}
+.menu{position:fixed;top:72px;right:12px;width:250px;background:var(--panel);border-radius:16px;padding:6px;display:grid;box-shadow:0 8px 30px #0003;z-index:5}
 .menu button{justify-content:flex-start}
 #plot{position:fixed;left:12px;top:72px;flex-direction:column}
 #plot button{justify-content:flex-start}
@@ -46,6 +46,8 @@ h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text
 <div class="menu" id="viewM" hidden><button data-v="-0.9,.4">Angled</button><button data-v="0,0">Front</button><button data-v="-1.5708,0">Side</button><button data-v="-1.5708,1.55">Top</button></div>
 <div class="menu" id="moreM" hidden>
 <button id="finger" aria-pressed="false">Draw with finger</button>
+<button id="speed">Turn speed: normal</button>
+<button id="flip" aria-pressed="false">Flip swipe direction</button>
 <button id="axes" aria-pressed="true">Show axes (mm)</button>
 <button id="home0" hidden>Put the model back</button>
 <button id="open">Open a 3D file (STL, OBJ, GLB)</button><button id="back" hidden>Back to the SO-101</button>
@@ -116,5 +118,5 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
 <!-- Bump v= whenever app.js changes, so browsers never pair a new page with an old cached script. -->
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body></html>
