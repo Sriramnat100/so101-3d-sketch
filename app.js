@@ -24,9 +24,14 @@ let tool = 'pen', mode = 'arm', color = '#0a5cff', armMode = 0, fingerDraw = fal
 let view = {t: V(.15, 0, .12), az: -.9, el: .4, r: .85}, anchor = view.t.clone();
 let strokes = [], undoS = [], redoS = [], modelName = 'SO-101', home = null;
 let planes = [], planeN = 0, axesOn = true, step = .05, sel = [];
+let angs = []; // measured angles, each a pair of lines. They stay on screen until one of their lines goes or you clear them
 let msel = 'model'; // what the move tool has hold of: the model, or one line
 let work = null;    // the plane you chose to draw on, if any: every line lands on it
 let fromLine = false; // waiting for a tap on a line, to make the plane that runs through it
+// The arm's moving parts. Each link: {joint, axis, lo, hi, q0, q, spin (the group its joint turns), parent}.
+// Drawings are stored in the pose the arm file was made in (every joint at q0). rel[i] takes a point from that pose to where link i is now.
+let links = [], rel = [], solid = [];
+const I4 = new THREE.Matrix4(), tM = new THREE.Matrix4(), relOf = l => rel[l] ?? I4;
 const off = V(0, 0, 0); // where the model (and the drawing on it) has been dragged to. Strokes are stored relative to the model.
 const inking = () => tool === 'pen' || tool === 'line';
 const num = v => String(+v.toFixed(2)).replace('-', '−');
@@ -134,17 +139,19 @@ function makePoint(pt) { // pt: [x, y, z] in mm. A dot, its numbers, and a thin 
   g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(0, 0, 0), V(0, 0, -pt[2] / 1000)]), new THREE.LineBasicMaterial({color: col, transparent: true, opacity: .7})));
   const tag = label(ptText(p), '#fff', col, 22); tag.center.set(.5, -.7); g.add(tag); return p;
 }
+const vis = (p, hid) => { p.hid = hid; p.g.visible = !hid; };
 const showP = p => { planes.push(p); planes3.add(p.g); }, hideP = p => { if (p === work) { work = null; dress(p, false); } planes.splice(planes.indexOf(p), 1); planes3.remove(p.g); };
 function listPlanes() { // `planes` holds the points too (they have .pt)
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-  const row = (p, i, text, extra = '') => `<div class="row"><i style="--k:${p.col}"></i><span>${text}</span>${extra}<button data-x="${i}" aria-label="Remove ${text}">${X}</button></div>`;
+  const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>', SHUT = '<svg viewBox="0 0 24 24"><path d="M3 9c2 2.6 5 4.5 9 4.5s7-1.9 9-4.5M6 12.5l-1.5 2.6M12 13.5v3M18 12.5l1.5 2.6"/></svg>';
+  const row = (p, i, text, extra = '') => `<div class="row${p.hid ? ' hid' : ''}"><i style="--k:${p.col}"></i><span>${text}</span><button data-h="${i}" aria-pressed="${!!p.hid}" aria-label="${p.hid ? 'Show' : 'Hide'} ${text}">${p.hid ? SHUT : EYE}</button>${extra}<button data-x="${i}" aria-label="Remove ${text}">${X}</button></div>`;
   $('plist').innerHTML = planes.map((p, i) => p.pt ? '' : row(p, i, eqText(p), `<button class="on" data-w="${i}" aria-pressed="${p === work}" aria-label="Draw only on the plane ${eqText(p)}">Draw on</button>`)).join('');
   $('ptlist').innerHTML = planes.map((p, i) => p.pt ? row(p, i, ptText(p)) : '').join('');
   $('lock').hidden = !work; $('lock').textContent = work ? `Drawing on ${eqText(work)} · tap to stop` : '';
 }
 function planeFrom(x, y, R) { // the upright plane through the line you tap. A line that is itself upright gets the plane that faces you
   const s = strokeAt(x, y, R); if (!s) { hint('Tap right on a line.', 4000); return; }
-  const f = s.s[0], l = s.s.at(-1), o = V(...(s.o ?? ZERO)).add(off), e0 = V(f[0], f[1], f[2]).add(o), u = V(l.at(-4), l.at(-3), l.at(-2)).add(o).sub(e0);
+  const [e0, e1] = tips(s).map(v => v.add(off)), u = e1.sub(e0);
   if (u.length() < 1e-4) { hint('That one is a dot. Tap a line.', 4000); return; }
   let n = V().crossVectors(u.normalize(), V(0, 0, 1)); if (n.length() < .05) { n = cam.getWorldDirection(V()); n.z = 0; }
   const big = n.toArray().reduce((m, v) => Math.abs(v) > Math.abs(m) ? v : m); n.divideScalar(big); // biggest number becomes 1, so the equation reads cleanly
@@ -153,7 +160,7 @@ function planeFrom(x, y, R) { // the upright plane through the line you tap. A l
   $('planes').click(); $('ptip').className = 'tip'; $('ptip').textContent = `Added ${eqText(p)}, the upright plane through your line.`; hint(`Plane through your line: ${eqText(p)}`, 0, true);
 }
 function setWork(p, quiet) {
-  if (work) dress(work, false); work = p; if (p) dress(p, true);
+  if (work) dress(work, false); work = p; if (p) { dress(p, true); vis(p, false); }
   if (quiet) return;
   if (p && !inking()) { tool = 'pen'; press('tools', 't', tool); clearSel(); selectM('model'); }
   setMode(mode); listPlanes(); save(); hint(p ? `Every line you draw now lands on ${eqText(p)}.` : 'Drawing normally again.', 5000);
@@ -185,28 +192,31 @@ function tube(p) { // p: flat [x,y,z,radius,...] -> round tube with round ends
   return g;
 }
 function meshFor(s, from = 0) { // (re)build tubes from piece number `from` on
-  s.g ??= new THREE.Group(); if (s.o) s.g.position.set(...s.o);
-  while (s.g.children.length > from) { const m = s.g.children.at(-1); m.geometry.dispose(); s.g.remove(m); }
-  for (let i = from; i < s.s.length; i++) if (s.s[i].length) s.g.add(new THREE.Mesh(tube(s.s[i]), mat(s.c)));
-  return s;
+  s.g ??= new THREE.Group(); s.l ??= s.s.map(() => -1);
+  while (s.g.children.length && s.g.children.at(-1).userData.k >= from) { const m = s.g.children.at(-1); m.geometry.dispose(); s.g.remove(m); }
+  for (let i = from; i < s.s.length; i++) if (s.s[i].length) { const m = new THREE.Mesh(tube(s.s[i]), mat(s.c)); m.userData.k = i; m.matrixAutoUpdate = false; s.g.add(m); }
+  return seat(s);
+}
+function seat(s) { // put each piece where its link is now
+  const o = s.o ?? ZERO; for (const m of s.g.children) { m.matrix.copy(relOf(s.l[m.userData.k])).multiply(tM.makeTranslation(o[0], o[1], o[2])); m.matrixWorldNeedsUpdate = true; } return s;
 }
 const show = s => { strokes.push(s); ink.add(s.g); }, hide = s => { strokes.splice(strokes.indexOf(s), 1); ink.remove(s.g); };
 function did(op) { undoS.push(op); redoS = []; sync(); }
-function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } redoS.push(o); sync(); }
-function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } undoS.push(o); sync(); }
-function sync() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clear').disabled = !strokes.length; clearSel(); if (msel !== 'model') strokes.includes(msel) ? paint(msel, hi) : msel = 'model'; listPlanes(); draw(); save(); }
+function undo() { const o = undoS.pop(); if (!o) return; o.add?.forEach(hide); o.del?.forEach(show); o.padd?.forEach(hideP); o.pdel?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.from); buildAxes(); } if (o.q) { setPose(o.q.from); buildAxes(); } redoS.push(o); sync(); }
+function redo() { const o = redoS.pop(); if (!o) return; o.del?.forEach(hide); o.add?.forEach(show); o.pdel?.forEach(hideP); o.padd?.forEach(showP); if (o.mv) { setPos(o.mv.w, o.mv.to); buildAxes(); } if (o.q) { setPose(o.q.to); buildAxes(); } undoS.push(o); sync(); }
+function sync() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clear').disabled = !strokes.length; clearSel(); angles(); if (msel !== 'model') strokes.includes(msel) ? paint(msel, hi) : msel = 'model'; listPlanes(); draw(); save(); }
 function setOff(v) { off.copy(v); model.position.copy(off); ink.position.copy(off); marks.position.copy(off); $('home0').hidden = off.lengthSq() < 1e-10; }
 const posOf = w => w === 'model' ? off.clone() : V(...(w.o ?? [0, 0, 0]));
-function setPos(w, v) { if (w === 'model') setOff(v); else { w.o = v.toArray(); w.g.position.copy(v); } }
+function setPos(w, v) { if (w === 'model') setOff(v); else { w.o = v.toArray(); seat(w); if (angs.length) angles(); } }
 const posText = w => { const p = posOf(w), t = `X ${num(p.x * 1000)}, Y ${num(p.y * 1000)}, Z ${num(p.z * 1000)} mm`; return w === 'model' ? `Model at ${t}.` : `Line moved ${t} from where you drew it.`; };
 
 // ---------- from the screen into 3D ----------
 const ray = new THREE.Raycaster(); ray.firstHitOnly = true;
 const aim = (x, y) => ray.setFromCamera({x: x / innerWidth * 2 - 1, y: 1 - y / innerHeight * 2}, cam);
 function onArm(x, y, modelOnly) { // the nearest thing under the pen: the model, or a plane you added
-  aim(x, y); const h = ray.intersectObjects([...(armMode === 2 ? [] : model.children), ...(modelOnly ? [] : planes.map(p => p.face))], false)[0]; if (!h) return null;
-  const n = (h.object.userData.n ?? h.face.normal).clone(); if (n.dot(ray.ray.direction) > 0) n.negate();
-  return {p: h.point, n, exact: !!h.object.userData.n}; // on a plane the line sits exactly in it; on the model it is lifted a hair so it shows
+  aim(x, y); const h = ray.intersectObjects([...(armMode === 2 ? [] : solid), ...(modelOnly ? [] : planes.filter(p => p.face && !p.hid).map(p => p.face))], false)[0]; if (!h) return null;
+  const n = h.object.userData.n?.clone() ?? h.face.normal.clone().transformDirection(h.object.matrixWorld); if (n.dot(ray.ray.direction) > 0) n.negate();
+  return {p: h.point, n, exact: !!h.object.userData.n, link: h.object.userData.link ?? -1}; // on a plane the line sits exactly in it; on the model it is lifted a hair so it shows
 }
 const wp = new THREE.Plane();
 const flat = new THREE.Plane();
@@ -224,6 +234,11 @@ function begin(x, y, pr) {
   if (fromLine) { planeFrom(x, y, 18); return; }
   if (tool === 'erase') { cur = {erase: [], x, y}; wipe(x, y); return; }
   if (tool === 'angle') { pick(x, y, 18); return; }
+  if (tool === 'pose') { // grab a part and swing it about its own joint
+    const h = links.length ? onArm(x, y, true) : null, L = links[h?.link];
+    if (!L || L.parent < 0) { hint(!links.length ? 'Posing works on the SO-101 arm, not on files you open.' : 'Grab a part that moves: an arm segment, the wrist or the jaw. Or use the sliders.', 5000); return; }
+    cur = {pose: {i: h.link, grab: L.spin.worldToLocal(h.p.clone()), from: links.map(l => l.q)}, x, y}; return;
+  }
   if (tool === 'move') { // slides along the floor; seen from the side it moves up, down and sideways instead
     const s = strokeAt(x, y, 14), w = s ?? 'model', h = s ? nearAt.clone() : onArm(x, y, true)?.p;
     if (w !== msel) hint(s ? 'Line picked. Drag it, or use the arrows.' : 'Model picked. Drag it, or use the arrows.', 5000); selectM(w);
@@ -231,51 +246,69 @@ function begin(x, y, pr) {
     const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, h ?? home.t.clone().add(off)); aim(x, y);
     const p0 = h ?? ray.ray.intersectPlane(pl, V()); if (p0) cur = {mv: {w, from: posOf(w), pl, p0}}; return;
   }
-  cur = {st: {c: color, s: [[]]}, x, y, last: anchor.clone(), wasOn: null, raw: [x, y, pr]};
+  cur = {st: {c: color, s: [[]], l: [-1]}, x, y, last: anchor.clone(), wasOn: null, raw: [x, y, pr]};
   meshFor(cur.st); ink.add(cur.st.g); point(x, y, pr);
 }
 function point(x, y, pr) {
   const base = +$('size').value / 2000, r = base * (.45 + 1.1 * pr);
-  let p, on = false;
-  if (work) { aim(x, y); p = ray.ray.intersectPlane(wp.set(work.n, -work.k), V()); if (!p || p.distanceTo(cam.position) > 10) return; } // the whole plane, not just the square that is drawn
-  else if (mode === 'arm') { const h = onArm(x, y); if (h) { on = true; p = h.exact ? h.p : h.p.addScaledVector(h.n, r * .5); } }
+  let p, on = false, li;
+  if (work) { aim(x, y); p = ray.ray.intersectPlane(wp.set(work.n, -work.k), V()); if (!p || p.distanceTo(cam.position) > 10) return; li = -1; } // the whole plane, not just the square that is drawn
+  else if (mode === 'arm') { const h = onArm(x, y); if (h) { on = true; li = h.link; p = h.exact ? h.p : h.p.addScaledVector(h.n, r * .5); } }
   p ??= onPlane(x, y, mode === 'air' ? anchor : cur.last); if (!p) return;
-  const segs = cur.st.s; let seg = segs.at(-1);
+  const segs = cur.st.s, ls = cur.st.l; let seg = segs.at(-1);
+  // A piece belongs to the link it is drawn on, and is stored as if the arm were in its file pose, so it follows that link when you pose the arm.
+  const keep = (g, w, l, rad) => { const q = sa.copy(w).sub(off).applyMatrix4(tM.copy(relOf(l)).invert()); g.push(q.x, q.y, q.z, rad); };
+  if (seg.length && (li === undefined || tool === 'line')) li = ls.at(-1); li ??= -1; // off the edge of a part: the line stays with that part
   if (tool === 'line') {
-    const q = [p.x - off.x, p.y - off.y, p.z - off.z, base]; if (!seg.length) seg.push(...q); else seg.splice(4, 4, ...q);
+    if (!seg.length) { ls[0] = li; keep(seg, p, li, base); } else { seg.length = 4; keep(seg, p, li, base); }
   } else {
     // Sliding off one part onto another behind it: start a new piece instead of a line through space.
-    if (seg.length && (on || cur.wasOn)) { const jump = p.distanceTo(cur.last), px = Math.hypot(x - cur.x, y - cur.y) * pxSize(p); if (jump > .006 && jump > px * 5) segs.push(seg = []); }
-    seg.push(p.x - off.x, p.y - off.y, p.z - off.z, r);
+    if (seg.length && (on || cur.wasOn)) { const jump = p.distanceTo(cur.last), px = Math.hypot(x - cur.x, y - cur.y) * pxSize(p); if (jump > .006 && jump > px * 5) { segs.push(seg = []); ls.push(li); } }
+    if (seg.length && li !== ls.at(-1)) { segs.push(seg = []); ls.push(li); keep(seg, cur.last, li, r); } // crossed onto the next link: new piece, starting where the last one stopped
+    if (!seg.length) ls[ls.length - 1] = li;
+    keep(seg, p, li, r);
   }
   cur.last.copy(p); cur.wasOn = on; cur.x = x; cur.y = y; cur.dirty = true;
 }
 function move(x, y, pr) {
   if (cur.erase) { const n = Math.ceil(Math.hypot(x - cur.x, y - cur.y) / 8); for (let i = 1; i <= n; i++) wipe(cur.x + (x - cur.x) * i / n, cur.y + (y - cur.y) * i / n); cur.x = x; cur.y = y; return; }
+  if (cur.pose) { // how far does the grabbed spot travel on screen per radian? Turn the joint by pointer travel / that
+    const L = links[cur.pose.i], c = sa.setFromMatrixPosition(L.spin.matrixWorld).clone(), g = L.spin.localToWorld(cur.pose.grab.clone());
+    const t = L.axis.clone().transformDirection(L.spin.matrixWorld).cross(g.clone().sub(c)), px = v => { v.project(cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+    const a = px(g.clone()), b = px(g.clone().addScaledVector(t, .01)), sx = (b[0] - a[0]) / .01, sy = (b[1] - a[1]) / .01, k = Math.max(sx * sx + sy * sy, 60 * 60);
+    const qs = links.map(l => l.q); qs[cur.pose.i] += ((x - cur.x) * sx + (y - cur.y) * sy) / k; cur.x = x; cur.y = y; setPose(qs); hint(jointText(L)); return;
+  }
   if (cur.mv) { aim(x, y); const p = ray.ray.intersectPlane(cur.mv.pl, V()); if (p && p.distanceTo(cur.mv.p0) < 3) { setPos(cur.mv.w, p.sub(cur.mv.p0).add(cur.mv.from)); draw(); } return; }
   cur.raw = [x, y, pr];
   if (tool === 'pen') { x = cur.x + (x - cur.x) * .55; y = cur.y + (y - cur.y) * .55; if (Math.hypot(x - cur.x, y - cur.y) < 1.2) return; }
   point(x, y, pr);
 }
-function flush() { if (cur?.dirty) { meshFor(cur.st, Math.max(0, cur.st.g.children.length - 1)); cur.dirty = false; draw(); } }
+function flush() { if (cur?.dirty) { meshFor(cur.st, Math.max(0, cur.st.g.children.at(-1)?.userData.k ?? 0)); cur.dirty = false; draw(); } }
 function end(cancel) {
   if (!cur) return; const k = cur;
   if (k.erase) { cur = null; if (k.erase.length) did({del: k.erase}); return; }
+  if (k.pose) { cur = null; if (cancel) setPose(k.pose.from); else posed(k.pose.from); return; }
   if (k.mv) { cur = null; const w = k.mv.w; setPos(w, cancel ? k.mv.from : posOf(w).multiplyScalar(1000).round().divideScalar(1000));
     if (posOf(w).distanceTo(k.mv.from) > 1e-5) { did({mv: {w, from: k.mv.from, to: posOf(w)}}); if (w === 'model') buildAxes(); hint(posText(w), 6000); } draw(); return; }
   if (!cancel && tool === 'pen' && Math.hypot(k.raw[0] - k.x, k.raw[1] - k.y) > 1) point(...k.raw);
   cur = null; ink.remove(k.st.g);
-  if (!cancel && k.st.s[0].length) { const long = k.st.s.filter(s => s.length > 4); /* drop stray dots left where a stroke changed depth */ k.st.s = (long.length ? long : k.st.s.slice(0, 1)).map(s => s.map(v => +v.toFixed(5))); meshFor(k.st); show(k.st); did({add: [k.st]}); } else draw();
+  if (!cancel && k.st.s[0].length) { const S = k.st.s, Ls = k.st.l;
+    for (let i = S.length - 2; i >= 0; i--) if (Ls[i] < 0 && Ls[i + 1] >= 0) { // began just off the arm, then ran onto it: the lead-in belongs to that part too
+      tM.copy(relOf(Ls[i + 1])).invert(); for (let j = 0; j < S[i].length; j += 4) { sa.set(S[i][j], S[i][j + 1], S[i][j + 2]).applyMatrix4(tM); S[i][j] = sa.x; S[i][j + 1] = sa.y; S[i][j + 2] = sa.z; } Ls[i] = Ls[i + 1]; }
+    let ids = k.st.s.map((_, i) => i).filter(i => k.st.s[i].length > 4); if (!ids.length) ids = [0]; /* drop stray dots left where a stroke changed depth or link */
+    k.st.l = ids.map(i => k.st.l[i]); k.st.s = ids.map(i => k.st.s[i].map(v => +v.toFixed(5))); meshFor(k.st); show(k.st); did({add: [k.st]}); } else draw();
 }
 const sa = V(), sb = V(), nearAt = V(), ZERO = [0, 0, 0];
-const scr = (v, g, i, o) => { v.set(g[i] + o[0], g[i + 1] + o[1], g[i + 2] + o[2]).add(off).project(cam); v.x = (v.x + 1) / 2 * innerWidth; v.y = (1 - v.y) / 2 * innerHeight; };
+const at = (v, s, k, i) => { const g = s.s[k], o = s.o ?? ZERO; return v.set(g[i] + o[0], g[i + 1] + o[1], g[i + 2] + o[2]).applyMatrix4(relOf(s.l?.[k])); }; // a stroke point where it is now, in the model's frame
+const scr = (v, s, k, i) => { at(v, s, k, i).add(off).project(cam); v.x = (v.x + 1) / 2 * innerWidth; v.y = (1 - v.y) / 2 * innerHeight; };
+const tips = s => [at(V(), s, 0, 0), at(V(), s, s.s.length - 1, s.s.at(-1).length - 4)]; // its two ends
 function near(s, x, y, R) { // is the stroke within R pixels of this spot on screen? Returns how close, or null. nearAt: that spot in 3D
-  let best = R, hit = null; const o = s.o ?? ZERO;
-  for (const g of s.s) for (let i = 0; i < g.length; i += 4) { const j = Math.min(i + 4, g.length - 4); scr(sa, g, i, o); scr(sb, g, j, o);
+  let best = R, hit = null;
+  for (const [n, g] of s.s.entries()) for (let i = 0; i < g.length; i += 4) { const j = Math.min(i + 4, g.length - 4); scr(sa, s, n, i); scr(sb, s, n, j);
     const dx = sb.x - sa.x, dy = sb.y - sa.y, k = Math.max(0, Math.min(1, ((x - sa.x) * dx + (y - sa.y) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(sa.x + dx * k - x, sa.y + dy * k - y);
-    if (d < best) { best = d; hit = [g, i, j, k]; } }
-  if (!hit) return null; const [g, i, j, k] = hit;
-  nearAt.set(g[i] + (g[j] - g[i]) * k + o[0], g[i + 1] + (g[j + 1] - g[i + 1]) * k + o[1], g[i + 2] + (g[j + 2] - g[i + 2]) * k + o[2]).add(off); return best;
+    if (d < best) { best = d; hit = [n, i, j, k]; } }
+  if (!hit) return null; const [n, i, j, k] = hit;
+  nearAt.copy(at(sa, s, n, i)).lerp(at(sb, s, n, j), k).add(off); return best;
 }
 function strokeAt(x, y, R) { cam.updateMatrixWorld(); let best = null, bd = R; for (const s of strokes) { const d = near(s, x, y, bd); if (d !== null) { best = s; bd = d; } } return best; }
 function wipe(x, y) { for (const s of [...strokes]) if (near(s, x, y, 12) !== null) { hide(s); cur.erase.push(s); draw(); } }
@@ -283,7 +316,17 @@ function wipe(x, y) { for (const s of [...strokes]) if (near(s, x, y, 12) !== nu
 // ---------- angle between two lines ----------
 const HI = '#ff9d00', hi = new THREE.MeshBasicMaterial({color: HI});
 const paint = (s, m) => s.g.children.forEach(c => c.material = m);
-function clearSel() { sel.forEach(s => paint(s, mat(s.c))); sel = []; trash(marks); }
+function clearSel() { sel.forEach(s => paint(s, mat(s.c))); sel = []; }
+function angles() { trash(marks); angs = angs.filter(([a, b]) => strokes.includes(a) && strokes.includes(b) && measure(a, b)); } // redraw every kept angle from where its lines are now
+function measure(a, b) { // draws the angle between two lines; null if one of them is only a dot
+  const ends = s => { let len = 0; for (const g of s.s) for (let i = 4; i < g.length; i += 4) len += Math.hypot(g[i] - g[i - 4], g[i + 1] - g[i - 3], g[i + 2] - g[i - 2]); return {e: tips(s), len}; };
+  const A = ends(a), B = ends(b); if (A.e[0].distanceTo(A.e[1]) < 1e-4 || B.e[0].distanceTo(B.e[1]) < 1e-4) return null;
+  // The two ends that sit closest together are the corner; each line is measured pointing away from it.
+  let c = [0, 0], cd = Infinity; for (const i of [0, 1]) for (const j of [0, 1]) { const d = A.e[i].distanceTo(B.e[j]); if (d < cd) { cd = d; c = [i, j]; } }
+  const u = A.e[1 - c[0]].clone().sub(A.e[c[0]]), v = B.e[1 - c[1]].clone().sub(B.e[c[1]]), apart = cd > .2 * Math.min(u.length(), v.length());
+  showAngle(apart ? A.e[c[0]] : A.e[c[0]].clone().add(B.e[c[1]]).multiplyScalar(.5), u, v, apart);
+  return {deg: u.angleTo(v) * 180 / Math.PI, bent: A.len > u.length() * 1.15 || B.len > v.length() * 1.15};
+}
 function selectM(w) { if (msel !== 'model') paint(msel, mat(msel.c)); msel = w; if (w !== 'model') paint(w, hi); draw(); }
 function showAngle(P, u, v, apart) { // the arc, a faint wedge and the number, drawn at the corner P between directions u and v
   const th = u.angleTo(v), R = Math.max(.008, Math.min(.06, .3 * Math.min(u.length(), v.length()))), a = u.clone().normalize(), b = v.clone().normalize();
@@ -305,21 +348,40 @@ function pick(x, y, R) {
   if (sel.includes(best)) { draw(); return; }
   sel.push(best); paint(best, hi); draw();
   if (sel.length === 1) { hint('Now tap the second line.'); return; }
-  const ends = s => { const f = s.s[0], l = s.s.at(-1); let len = 0; for (const g of s.s) for (let i = 4; i < g.length; i += 4) len += Math.hypot(g[i] - g[i - 4], g[i + 1] - g[i - 3], g[i + 2] - g[i - 2]);
-    const o = V(...(s.o ?? ZERO)); return {e: [V(f[0], f[1], f[2]).add(o), V(l.at(-4), l.at(-3), l.at(-2)).add(o)], len}; };
-  const A = ends(sel[0]), B = ends(sel[1]);
-  if (A.e[0].distanceTo(A.e[1]) < 1e-4 || B.e[0].distanceTo(B.e[1]) < 1e-4) { hint('One of those is a dot. Tap two lines.', 4000); clearSel(); draw(); return; }
-  // The two ends that sit closest together are the corner; each line is measured pointing away from it.
-  let c = [0, 0], cd = Infinity; for (const i of [0, 1]) for (const j of [0, 1]) { const d = A.e[i].distanceTo(B.e[j]); if (d < cd) { cd = d; c = [i, j]; } }
-  const u = A.e[1 - c[0]].clone().sub(A.e[c[0]]), v = B.e[1 - c[1]].clone().sub(B.e[c[1]]), deg = u.angleTo(v) * 180 / Math.PI;
-  const bent = A.len > u.length() * 1.15 || B.len > v.length() * 1.15, apart = cd > .2 * Math.min(u.length(), v.length());
-  showAngle(apart ? A.e[c[0]] : A.e[c[0]].clone().add(B.e[c[1]]).multiplyScalar(.5), u, v, apart); draw();
-  hint(`Angle: ${deg.toFixed(1)}°` + (Math.abs(deg - 90) > .05 ? `  (${(180 - deg).toFixed(1)}° the other way)` : '') + (bent ? '  Curved lines are measured end to end.' : ''), 0, true);
+  const [a, b] = sel, had = angs.findIndex(p => p.includes(a) && p.includes(b));
+  if (had >= 0) { angs.splice(had, 1); angles(); clearSel(); draw(); save(); hint('That angle is gone. Tap two lines to measure again.', 4000); return; } // the same two lines again: take the angle away
+  const m = measure(a, b); if (!m) { hint('One of those is a dot. Tap two lines.', 4000); clearSel(); draw(); return; }
+  angs.push([a, b]); draw(); save();
+  hint(`Angle: ${m.deg.toFixed(1)}°` + (Math.abs(m.deg - 90) > .05 ? `  (${(180 - m.deg).toFixed(1)}° the other way)` : '') + (m.bent ? '  Curved lines are measured end to end.' : ''), 0, true);
 }
+
+// ---------- posing the arm ----------
+const JN = {shoulder_pan: 'Shoulder turn', shoulder_lift: 'Shoulder lift', elbow_flex: 'Elbow', wrist_flex: 'Wrist bend', wrist_roll: 'Wrist roll', gripper: 'Jaw'}, deg = r => Math.round(r * 180 / Math.PI);
+const jointText = L => `${JN[L.joint] ?? L.joint}: ${deg(L.q)}°  (it goes from ${deg(L.lo)}° to ${deg(L.hi)}°)`.replaceAll('-', '−');
+function setPose(qs) { // qs: one angle per link, in radians. Held inside each joint's real limits
+  links.forEach((L, i) => { if (L.parent < 0) return; L.q = Math.max(L.lo, Math.min(L.hi, qs[i])); L.spin.quaternion.setFromAxisAngle(L.axis, L.q); });
+  model.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  links.forEach((L, i) => { const now = inv.clone().multiply(L.spin.matrixWorld); L.homeInv ??= now.clone().invert(); (rel[i] ??= new THREE.Matrix4()).copy(now).multiply(L.homeInv); }); // the first call is at the file pose, and fixes "home"
+  strokes.forEach(seat); if (cur?.st) seat(cur.st); if (angs.length) angles();
+  for (const r of $('poseP').querySelectorAll('input')) { const L = links[+r.dataset.j]; r.value = deg(L.q); r.nextElementSibling.textContent = String(deg(L.q)).replace('-', '−') + '°'; }
+  draw();
+}
+function posed(from) { const to = links.map(l => l.q); if (from.some((q, i) => Math.abs(q - to[i]) > 1e-6)) { did({q: {from, to}}); axesSoon(); } } // one undo step per drag
+function poseUI() { // one slider per joint, in degrees, stopping at the joint's limits
+  $('poseP').innerHTML = links.map((L, i) => L.parent < 0 ? '' : `<label class="jr"><span>${JN[L.joint] ?? L.joint}</span><input type="range" data-j="${i}" min="${Math.ceil(L.lo * 180 / Math.PI)}" max="${Math.floor(L.hi * 180 / Math.PI)}" step="1"><output></output></label>`).join('') + '<button id="rest">Back to the starting pose</button>';
+}
+let slideFrom = null;
+$('poseP').addEventListener('input', e => { const i = +e.target.dataset.j; slideFrom ??= links.map(l => l.q); const qs = links.map(l => l.q); qs[i] = e.target.value * Math.PI / 180; setPose(qs); hint(jointText(links[i])); });
+$('poseP').addEventListener('change', () => { if (slideFrom) { posed(slideFrom); slideFrom = null; } });
+$('poseP').addEventListener('click', e => { if (e.target.id !== 'rest') return; const from = links.map(l => l.q); setPose(links.map(l => l.q0)); posed(from); hint('Arm back in its starting pose.', 4000); });
 
 // ---------- arrow pad: nudge what the move tool has hold of along the nearest axis ----------
 let axesT; const axesSoon = () => { clearTimeout(axesT); axesT = setTimeout(() => { buildAxes(); draw(); }, 350); };
 function nudge(k) {
+  if (tool === 'look') { // the arrows walk the camera round the arm instead
+    const a = Math.PI / 12; if (k === 'l' || k === 'r') view.az += k === 'r' ? a : -a; else view.el = Math.max(-1.55, Math.min(1.55, view.el + (k === 'u' ? a : -a)));
+    draw(); save(); return;
+  }
   cam.updateMatrixWorld(); const w = msel, from = posOf(w), d = cam.getWorldDirection(V());
   const snap = v => { const a = v.toArray().map(Math.abs), i = a.indexOf(Math.max(...a)); return V().setComponent(i, Math.sign(v.getComponent(i)) || 1); };
   const side = V(1, 0, 0).applyQuaternion(cam.quaternion); side.z = 0; const sx = snap(side); // the floor axis that runs left to right on screen
@@ -333,6 +395,7 @@ function nudge(k) {
   if (w === 'model') axesSoon(); hint(posText(w), 6000);
 }
 function centre() { // back to where it started: the model to the origin, a line to where it was drawn
+  if (tool === 'look') { view = {t: home.t.clone().add(off), r: home.r, az: -.9, el: .4}; recentre(); draw(); save(); hint('View back to the start.', 3000); return; }
   const w = msel, from = posOf(w), isM = w === 'model';
   if (from.lengthSq() < 1e-12) { hint(isM ? 'The model is already where it started.' : 'That line is already where you drew it.', 4000); return; }
   setPos(w, V(0, 0, 0)); did({mv: {w, from, to: V(0, 0, 0)}}); if (isM) buildAxes(); hint(isM ? 'Model back where it started.' : 'Line back where you drew it.', 4000);
@@ -353,12 +416,13 @@ function pan(dx, dy) {
 const zoom = f => { view.r = Math.max(.08, Math.min(5, view.r * f)); draw(); };
 canvas.addEventListener('pointerdown', e => {
   e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch {}
+  if (e.pointerType === 'pen' && tool === 'look') { orbit = {id: e.pointerId}; return; }
   if (e.pointerType === 'pen') { penAt = Date.now(); if (fingerDraw) setFinger(false); touches.clear(); if (drawing !== null) end(true); drawing = e.pointerId; begin(e.clientX, e.clientY, e.pressure || .5); flush(); return; }
-  if (e.pointerType === 'mouse') { if (e.button === 0 && !e.shiftKey) { drawing = e.pointerId; begin(e.clientX, e.clientY, .5); flush(); } else orbit = {id: e.pointerId, pan: e.shiftKey || e.button === 1}; return; }
+  if (e.pointerType === 'mouse') { if (e.button === 0 && !e.shiftKey && tool !== 'look') { drawing = e.pointerId; begin(e.clientX, e.clientY, .5); flush(); } else orbit = {id: e.pointerId, pan: e.shiftKey || e.button === 1}; return; }
   if (drawing !== null && !fingerDraw || Date.now() - penAt < 250) return; // palm
   closeMenus();
   touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
-  if (touches.size === 1) { tap = {t: Date.now(), moved: 0, n: 1, x: e.clientX, y: e.clientY}; if (fingerDraw) { drawing = e.pointerId; begin(e.clientX, e.clientY, .5); flush(); } }
+  if (touches.size === 1) { tap = {t: Date.now(), moved: 0, n: 1, x: e.clientX, y: e.clientY}; if (fingerDraw && tool !== 'look') { drawing = e.pointerId; begin(e.clientX, e.clientY, .5); flush(); } }
   else { if (tap) tap.n = touches.size; if (drawing !== null) { end(true); drawing = null; } }
 });
 canvas.addEventListener('pointermove', e => {
@@ -367,10 +431,10 @@ canvas.addEventListener('pointermove', e => {
     const ev = e.getCoalescedEvents?.() ?? []; for (const q of ev.length ? ev : [e]) move(q.clientX, q.clientY, e.pointerType === 'pen' ? q.pressure || .5 : .5);
     flush(); return;
   }
-  if (orbit?.id === e.pointerId) { orbit.pan ? pan(e.movementX, e.movementY) : turn(e.movementX, e.movementY); return; }
+  if (orbit?.id === e.pointerId) { const dx = e.clientX - (orbit.x ?? e.clientX), dy = e.clientY - (orbit.y ?? e.clientY); orbit.x = e.clientX; orbit.y = e.clientY; orbit.pan ? pan(dx, dy) : turn(dx, dy); return; }
   const f = touches.get(e.pointerId); if (!f) return;
   const dx = e.clientX - f.x, dy = e.clientY - f.y; if (tap) tap.moved += Math.hypot(dx, dy);
-  if (touches.size === 1) { if (!fingerDraw) turn(dx, dy); }
+  if (touches.size === 1) { if (!fingerDraw || tool === 'look') turn(dx, dy); }
   else if (touches.size === 2) { const o = [...touches].find(([i]) => i !== e.pointerId)[1]; pan(dx / 2, dy / 2); zoom(Math.hypot(f.x - o.x, f.y - o.y) / Math.max(1, Math.hypot(e.clientX - o.x, e.clientY - o.y))); }
   f.x = e.clientX; f.y = e.clientY;
 });
@@ -386,7 +450,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.delt
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 for (const t of ['touchstart', 'touchmove', 'gesturestart']) canvas.addEventListener(t, e => e.preventDefault(), {passive: false}); // no Scribble, no page zoom
 addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } if (e.key === 'Escape') { closeMenus(); if (fromLine) { fromLine = false; hint(''); } }
-  const k = {ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd'}[e.key]; if (k && tool === 'move') { e.preventDefault(); nudge(k); } });
+  const k = {ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd'}[e.key]; if (k && (tool === 'move' || tool === 'look')) { e.preventDefault(); nudge(k); } });
 
 // ---------- buttons ----------
 const press = (box, key, val) => $(box).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset[key] === val));
@@ -395,9 +459,10 @@ function closeMenus() { for (const m of ['view', 'more']) { $(m + 'M').hidden = 
 const SIDE = [['points', 'pointM', 'pt'], ['planes', 'planeM', 'eq']];
 for (const [b, m, i] of SIDE) $(b).onclick = () => { const was = $(m).hidden; closeMenus(); $(m).hidden = !was; $(b).setAttribute('aria-expanded', was); if (was && matchMedia('(pointer:fine)').matches) $(i).focus(); };
 for (const m of ['view', 'more']) $(m).onclick = () => { const was = $(m + 'M').hidden; closeMenus(); $(m + 'M').hidden = !was; $(m).setAttribute('aria-expanded', was); };
-const TIP = {angle: 'Tap two lines to get the angle between them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.'};
-$('tools').onclick = e => { const b = e.target.closest('button'); if (b) { tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; setMode(mode); hint(TIP[tool] ?? '', 7000); } };
-function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move'; draw(); }
+const TIP = {angle: 'Tap two lines to get the angle between them. Angles stay on screen. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Drawings stay on their part.'};
+$('tools').onclick = e => { const b = e.target.closest('button'); if (b) { const again = tool === b.dataset.t; tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; setMode(mode);
+  if (again && tool === 'angle' && angs.length) { angs = []; angles(); save(); hint('Angles cleared.', 3000); } else hint(TIP[tool] ?? '', 7000); } };
+function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move' && tool !== 'look'; $('poseP').hidden = tool !== 'pose' || !links.length; draw(); }
 function recentre() { anchor.copy(view.t); $('depth').value = 0; dv = 0; }
 $('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.m === 'air' && mode !== 'air') { recentre(); hint('You draw on the grid. Slide it nearer or farther, or turn the view to tilt it.', 6000); } setMode(b.dataset.m); };
 let dv = 0; $('depth').oninput = e => { const v = +e.target.value; anchor.addScaledVector(cam.getWorldDirection(V()), -(v - dv) * .002); dv = v; draw(); };
@@ -425,17 +490,18 @@ $('ptf').onsubmit = e => {
 };
 for (const l of ['plist', 'ptlist']) $(l).onclick = e => { const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.w) { const p = planes[+b.dataset.w]; setWork(p === work ? null : p); return; }
+  if (b.dataset.h) { const p = planes[+b.dataset.h]; vis(p, !p.hid); listPlanes(); draw(); save(); return; } // hidden: not drawn, and the pen passes through it
   const p = planes[+b.dataset.x]; hideP(p); did({pdel: [p]}); setMode(mode); };
 $('lock').onclick = () => setWork(null);
 $('fromLine').onclick = () => { closeMenus(); if (!strokes.length) { hint('Draw a line first, then tap it.', 5000); return; } fromLine = true; hint('Tap a line. You get the upright plane that runs through it.'); };
 $('finger').onclick = () => { setFinger(!fingerDraw); closeMenus(); hint(fingerDraw ? 'One finger draws. Two fingers move the view.' : 'Fingers move the view. Pencil draws.', 5000); };
 
 // ---------- models ----------
-function addMesh(geo, col) {
+function addMesh(geo, col, into = model, link = -1) {
   geo = toCreasedNormals(geo, .6); geo.boundsTree = new MeshBVH(geo);
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color: col, roughness: .6, side: THREE.DoubleSide})); m.raycast = acceleratedRaycast; model.add(m);
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color: col, roughness: .6, side: THREE.DoubleSide})); m.raycast = acceleratedRaycast; m.userData.link = link; into.add(m); solid.push(m);
 }
-function wipeModel() { model.traverse(o => o.geometry?.dispose()); model.clear(); }
+function wipeModel() { model.traverse(o => o.geometry?.dispose()); model.clear(); solid = []; links = []; rel = []; }
 function frame() {
   const b = new THREE.Box3().setFromObject(model), s = b.getSize(V()).length(); home = {t: b.getCenter(V()), r: s * 2.05};
   floor.position.z = b.min.z - .001; view = {...home, t: home.t.clone(), az: -.9, el: .4}; recentre();
@@ -449,10 +515,15 @@ async function loadArm() {
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length; $('lp').value = Math.min(1, n / 1562460); }
     armData = JSON.parse(await new Blob(parts).text());
   }
-  wipeModel();
-  for (const p of armData) {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(p.pos)), v => v / 20000), 3));
-    g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(p.idx)), 1)); addMesh(g, p.servo ? 0x33383d : 0xffc814);
+  wipeModel(); const U = armData.unitsPerMetre;
+  for (const [i, L] of armData.links.entries()) { // each link: a group placed where its joint sits on the parent, holding a group that the joint turns
+    const seatG = new THREE.Group(), spin = new THREE.Group(); seatG.add(spin);
+    if (L.parent < 0) model.add(seatG); else { seatG.position.set(...L.xyz); seatG.quaternion.setFromEuler(new THREE.Euler(...L.rpy, 'ZYX')); links[L.parent].spin.add(seatG); }
+    links.push({name: L.name, joint: L.joint, parent: L.parent, axis: V(...(L.axis ?? [0, 0, 1])).normalize(), lo: L.lo ?? 0, hi: L.hi ?? 0, q0: L.q0 ?? 0, q: L.q0 ?? 0, spin});
+    for (const p of L.parts) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(p.pos)), v => v / U), 3));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(p.idx)), 1)); addMesh(g, p.servo ? 0x33383d : 0xffc814, spin, i);
+    }
   }
   modelName = 'SO-101';
 }
@@ -473,14 +544,24 @@ async function loadFile(name, buf) {
   wipeModel(); for (const g of clean) addMesh(g.translate(-c.x, -c.y, -box.min.z).scale(k, k, k), 0xffc814);
   modelName = name;
 }
+function stuckTo(s) { // a drawing saved before the arm could bend: find which link each piece was drawn on (within 3 mm), else it stays put
+  return s.s.map(g => { const votes = {}, n = g.length / 4;
+    for (let k = 0; k < Math.min(n, 6); k++) { const i = Math.floor(k * (n - 1) / Math.max(1, Math.min(n, 6) - 1)) * 4, o = s.o ?? ZERO; let best = .003, l = -1;
+      for (const m of solid) { if (m.userData.link < 0) continue; const c = m.geometry.boundsTree.closestPointToPoint(m.worldToLocal(sa.set(g[i] + o[0], g[i + 1] + o[1], g[i + 2] + o[2])), {}, 0, best); if (c && c.distance < best) { best = c.distance; l = m.userData.link; } }
+      votes[l] = (votes[l] ?? 0) + 1; }
+    return +Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0]; });
+}
 async function use(job, resetView = true) {
   await job(); $('name').textContent = modelName; $('back').hidden = modelName === 'SO-101';
-  strokes.forEach(s => ink.remove(s.g)); strokes = []; undoS = []; redoS = []; sel = []; msel = 'model'; trash(marks);
+  strokes.forEach(s => ink.remove(s.g)); strokes = []; undoS = []; redoS = []; sel = []; angs = []; msel = 'model'; trash(marks);
   work = null; [...planes].forEach(hideP); planeN = 0; setOff(V(0, 0, 0));
+  poseUI(); setPose(links.map(l => l.q0)); // file pose first: that is the pose saved drawings are stored in
   frame(); const d = await db('get', 'doc:' + modelName);
-  if (d) { for (const s of d.strokes) show(meshFor({c: s.c, s: s.s, ...(s.o && {o: s.o})})); if (d.view) { view = {...d.view, t: V(...d.view.t)}; recentre(); } armMode = d.arm ?? 0; }
+  if (d) { for (const s of d.strokes) show(meshFor({c: s.c, s: s.s, ...(s.o && {o: s.o}), l: s.l ?? stuckTo(s)})); if (d.view) { view = {...d.view, t: V(...d.view.t)}; recentre(); } armMode = d.arm ?? 0; }
+  if (d?.pose?.length === links.length && links.length) setPose(d.pose);
+  angs = (d?.ang ?? []).map(p => p.map(i => strokes[i])).filter(p => p[0] && p[1]); angles();
   if (d?.off) setOff(V(...d.off)); axesOn = d?.axes ?? true; $('axes').setAttribute('aria-pressed', axesOn);
-  buildAxes(); for (const q of d?.planes ?? []) { const p = makePlane(q); showP(p); if (q.on) setWork(p, true); } for (const q of d?.points ?? []) showP(makePoint(q));
+  buildAxes(); for (const q of d?.planes ?? []) { const p = makePlane(q); showP(p); if (q.on) setWork(p, true); if (q.hid) vis(p, true); } for (const q of d?.points ?? []) { const p = makePoint(q.slice(0, 3)); showP(p); if (q[3]) vis(p, true); }
   setMode(mode);
   setArm(armMode); sync();
 }
@@ -496,7 +577,7 @@ $('back').onclick = async () => { closeMenus(); await saveNow(); await use(loadA
 let dbp; const idb = () => dbp ??= new Promise((ok, no) => { const r = indexedDB.open('so101-sketch', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = no; });
 async function db(op, key, val) { try { const s = (await idb()).transaction('k', op === 'get' ? 'readonly' : 'readwrite').objectStore('k'), q = op === 'get' ? s.get(key) : s.put(val, key); return await new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = no; }); } catch { return null; } }
 let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 400); };
-const saveNow = () => { clearTimeout(saveT); if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, ...(s.o?.some(Boolean) && {o: s.o})})), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true})})), points: planes.filter(p => p.pt).map(p => p.pt)}); };
+const saveNow = () => { clearTimeout(saveT); if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, l: s.l, ...(s.o?.some(Boolean) && {o: s.o})})), ...(links.length && {pose: links.map(l => l.q)}), ...(angs.length && {ang: angs.map(p => p.map(s => strokes.indexOf(s)))}), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true}), ...(p.hid && {hid: true})})), points: planes.filter(p => p.pt).map(p => p.hid ? [...p.pt, 1] : p.pt)}); };
 addEventListener('pagehide', saveNow); document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
 // ---------- saving files ----------
@@ -519,5 +600,5 @@ try {
   const m = await db('get', 'model');
   try { await use(m ? () => loadFile(m.name, m.buf) : loadArm); } catch (x) { if (!m) throw x; await use(loadArm); }
   $('load').remove();
-  if (!strokes.length) hint('Draw with your Pencil. One finger turns the arm, two fingers move and zoom.');
+  if (!strokes.length) hint(matchMedia('(hover: hover) and (pointer: fine)').matches ? 'Drag to draw. To turn the view, pick the Look tool (or right-drag). Scroll zooms.' : 'Draw with your Pencil. One finger turns the arm, two fingers move and zoom.');
 } catch { $('lt').textContent = 'The arm did not load. Reload the page to try again.'; $('lp').remove(); }

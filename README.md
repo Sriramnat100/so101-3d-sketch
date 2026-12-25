@@ -11,12 +11,15 @@ Live: https://sriramnat100.github.io/so101-3d-sketch/
 | Tool | How |
 |---|---|
 | Draw | Pencil draws on the arm or in the air. One finger turns the view, two fingers move and zoom. |
+| Look around | The round-arrow tool: drag turns the view (handy with a mouse), Shift-drag slides it. The arrow pad steps the camera round the arm in 15° steps and the middle button resets the view. With a mouse, right-drag also turns and the wheel zooms. |
+| Pose the arm | The jointed-arm tool: drag a part to bend it at its own joint, or use the six sliders. Joints stop at the real SO-101 limits. Lines drawn on a part stay on that part. "Back to the starting pose" undoes it all. |
 | Axes | X (red), Y (green) and Z (blue) run from the origin across the whole floor grid, with ticks and numbers in mm. Turn them off in the "..." menu. |
 | Move | Pick the four-arrow tool, then drag the model or a single line. Or tap one and use the arrow pad on the right (arrow keys work too). The middle button puts it back where it started. |
 | Plot point | Left side button. Type `100, 0, 150` (x, y, z in mm). |
 | Plot equation | Left side button. Type `z = 50` or `2x + y - z = 100` (mm) to add a plane. Or tap "From a line I drew", then tap a line, to get the upright plane through it and its equation. |
 | Draw on a plane | In the Plot equation list, tap "Draw on". Every line then lands on that plane until you tap the yellow chip to stop. |
-| Angle | Pick the angle tool and tap two lines. It draws the arc at the corner and shows the number. |
+| Hide | The eye button next to each plane or point hides it. A hidden plane is not drawn and the pen passes through it. |
+| Angle | Pick the angle tool and tap two lines. It draws the arc at the corner and shows the number. Angles stay on screen and follow their lines. Tap the same two lines to remove one, or tap the angle tool again to clear them all. |
 | Save | "..." menu: save a picture (PNG) or a 3D file (GLB). |
 
 ## Files
@@ -25,7 +28,8 @@ Live: https://sriramnat100.github.io/so101-3d-sketch/
 |---|---|
 | `index.html` | Page, styles and toolbar |
 | `app.js` | The app (three.js) |
-| `arm.json` | The SO-101 meshes, with one fixed pose baked in |
+| `arm.json` | The SO-101 as seven jointed links: meshes in each link's own frame, plus joint origins, axes and limits from the official URDF |
+| `tools/build_arm.py` | Rebuilds `arm.json` from the old fixed-pose file and `Simulation/SO101` in TheRobotStudio/SO-ARM100 (needs numpy) |
 
 ## Improvement brief
 

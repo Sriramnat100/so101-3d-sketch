@@ -28,14 +28,14 @@ h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text
 .menu button{justify-content:flex-start}
 #plot{position:fixed;left:12px;top:72px;flex-direction:column}
 #plot button{justify-content:flex-start}
-.menu.side{left:12px;right:auto;top:176px;width:300px;max-width:calc(100% - 24px);gap:6px;padding:10px}
+.menu.side{left:12px;right:auto;top:176px;width:350px;max-width:calc(100% - 24px);gap:6px;padding:10px}
 .pf{display:flex;gap:6px}
 .pf input{flex:1;height:44px;border-radius:12px;border:2px solid var(--grid);background:var(--bg);color:var(--ink);font:inherit;padding:0 12px;-webkit-user-select:text;user-select:text}
 .pf button{background:var(--on);color:var(--onink);justify-content:center;font-weight:700}
 .tip{margin:0 4px;color:var(--mute);font-size:13px}.tip.bad{color:light-dark(#b3140e,#ff8a84)}
 .row{display:flex;align-items:center;gap:10px;padding-left:8px;font-variant-numeric:tabular-nums}
 .row i{width:14px;height:14px;border-radius:4px;background:var(--k);flex:none}.row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row button{justify-content:center}.row .on{background:var(--bg);font-size:14px;font-weight:700}.row .on[aria-pressed=true]{background:var(--on);color:var(--onink)}
+.row button{justify-content:center}.row.hid span,.row.hid i{opacity:.45}.row .on{background:var(--bg);font-size:14px;font-weight:700}.row .on[aria-pressed=true]{background:var(--on);color:var(--onink)}
 #lockRow{flex:0 0 100%;display:flex;justify-content:center}
 #lock{pointer-events:auto;background:var(--on);color:var(--onink);font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
 </style>
@@ -76,6 +76,11 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 #dep input{writing-mode:vertical-lr;width:44px;height:200px}
 #pad{position:fixed;right:12px;top:50%;translate:0 -50%;display:grid;grid-template:repeat(3,48px)/repeat(3,48px);gap:2px;padding:6px}
 #pad button{min-width:0;width:48px;height:48px;padding:0}
+#poseP{position:fixed;right:12px;top:50%;translate:0 -50%;flex-direction:column;gap:0;padding:8px 10px;width:270px;max-width:calc(100% - 24px)}
+.jr{display:grid;grid-template-columns:92px 1fr 44px;align-items:center;gap:6px;height:40px;font-size:14px}
+.jr input{width:100%;height:36px}.jr output{text-align:right;font-variant-numeric:tabular-nums}
+#rest{background:var(--bg);font-size:14px;font-weight:700;margin-top:4px}
+@media (max-width:600px){#poseP{top:150px;translate:none;width:230px;padding:4px 8px}.jr{height:30px;font-size:13px;grid-template-columns:84px 1fr 38px}.jr input{height:28px}}
 #msgRow{flex:0 0 100%;display:flex;justify-content:center;margin-bottom:10px}
 #msg{max-width:calc(100% - 16px);text-align:center;color:var(--mute);pointer-events:none;margin:0}
 #msg.big{color:var(--ink);background:var(--panel);font-weight:700;font-size:19px;padding:10px 18px;border-radius:14px;font-variant-numeric:tabular-nums}
@@ -92,6 +97,7 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 <button data-k="r" aria-label="Nudge right" style="grid-area:2/3"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
 <button data-k="d" aria-label="Nudge down" style="grid-area:3/2"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
 </div>
+<div class="grp" id="poseP" hidden></div>
 <div id="dock">
 <div id="msgRow"><p id="msg" role="status"></p></div>
 <div id="lockRow"><button id="lock" hidden></button></div>
@@ -99,7 +105,9 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 <button data-t="pen" aria-pressed="true" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
 <button data-t="line" aria-pressed="false" aria-label="Straight line"><svg viewBox="0 0 24 24"><path d="M6 18L18 6"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg></button>
 <button data-t="erase" aria-pressed="false" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h12"/></svg></button>
+<button data-t="look" aria-pressed="false" aria-label="Look around: turn the view"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v4.5h-4.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg></button>
 <button data-t="move" aria-pressed="false" aria-label="Move the model"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
+<button data-t="pose" aria-pressed="false" aria-label="Pose the arm"><svg viewBox="0 0 24 24"><path d="M5 20l4-9 8-3"/><circle cx="5" cy="20" r="1.8"/><circle cx="9" cy="11" r="1.8"/><circle cx="17" cy="8" r="1.8"/><path d="M19 4l2 2M17 3l1-1"/></svg></button>
 <button data-t="angle" aria-pressed="false" aria-label="Angle between two lines"><svg viewBox="0 0 24 24"><path d="M20 19H5L15 5M11.5 19a7 7 0 00-2.3-5.2"/></svg></button></div>
 <div class="grp" id="modes"><button data-m="arm" aria-pressed="true">On arm</button><button data-m="air" aria-pressed="false">In air</button></div>
 <div class="grp" id="cols"></div>
@@ -108,5 +116,5 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
 <!-- Bump v= whenever app.js changes, so browsers never pair a new page with an old cached script. -->
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body></html>
