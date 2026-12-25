@@ -61,6 +61,7 @@ h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text
 <div class="menu side" id="planeM" hidden>
 <form class="pf" id="pf"><input id="eq" type="text" aria-label="Plane equation in millimetres" placeholder="z = 50" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button>Add</button></form>
 <p class="tip" id="ptip">Units are mm. Try z = 50, x = -20 or x + y + z = 100.</p>
+<button id="fromLine"><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>From a line I drew</button>
 <div id="plist"></div></div>
 <input id="file" type="file" hidden>
 <style>
@@ -106,6 +107,7 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 <div class="grp"><button id="undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3"/></svg></button><button id="redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 000 10h3"/></svg></button></div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
-<script type="module" src="app.js"></script>
-<script type="module" src="pencam.js"></script>
+<!-- Bump v= whenever app.js changes, so browsers never pair a new page with an old cached script. -->
+<script type="module" src="app.js?v=5"></script>
+<script type="module" src="pencam.js?v=1"></script>
 </body></html>

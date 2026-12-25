@@ -26,6 +26,7 @@ let strokes = [], undoS = [], redoS = [], modelName = 'SO-101', home = null;
 let planes = [], planeN = 0, axesOn = true, step = .05, sel = [];
 let msel = 'model'; // what the move tool has hold of: the model, or one line
 let work = null;    // the plane you chose to draw on, if any: every line lands on it
+let fromLine = false; // waiting for a tap on a line, to make the plane that runs through it
 const off = V(0, 0, 0); // where the model (and the drawing on it) has been dragged to. Strokes are stored relative to the model.
 const inking = () => tool === 'pen' || tool === 'line';
 const num = v => String(+v.toFixed(2)).replace('-', '−');
@@ -141,6 +142,16 @@ function listPlanes() { // `planes` holds the points too (they have .pt)
   $('ptlist').innerHTML = planes.map((p, i) => p.pt ? row(p, i, ptText(p)) : '').join('');
   $('lock').hidden = !work; $('lock').textContent = work ? `Drawing on ${eqText(work)} · tap to stop` : '';
 }
+function planeFrom(x, y, R) { // the upright plane through the line you tap. A line that is itself upright gets the plane that faces you
+  const s = strokeAt(x, y, R); if (!s) { hint('Tap right on a line.', 4000); return; }
+  const f = s.s[0], l = s.s.at(-1), o = V(...(s.o ?? ZERO)).add(off), e0 = V(f[0], f[1], f[2]).add(o), u = V(l.at(-4), l.at(-3), l.at(-2)).add(o).sub(e0);
+  if (u.length() < 1e-4) { hint('That one is a dot. Tap a line.', 4000); return; }
+  let n = V().crossVectors(u.normalize(), V(0, 0, 1)); if (n.length() < .05) { n = cam.getWorldDirection(V()); n.z = 0; }
+  const big = n.toArray().reduce((m, v) => Math.abs(v) > Math.abs(m) ? v : m); n.divideScalar(big); // biggest number becomes 1, so the equation reads cleanly
+  const r = (v, k) => Math.round(v * k) / k || 0, q = {a: r(n.x, 1e4), b: r(n.y, 1e4), c: r(n.z, 1e4)}; q.d = r((q.a * e0.x + q.b * e0.y + q.c * e0.z) * 1000, 100);
+  fromLine = false; const p = makePlane(q); showP(p); did({padd: [p]});
+  $('planes').click(); $('ptip').className = 'tip'; $('ptip').textContent = `Added ${eqText(p)}, the upright plane through your line.`; hint(`Plane through your line: ${eqText(p)}`, 0, true);
+}
 function setWork(p, quiet) {
   if (work) dress(work, false); work = p; if (p) dress(p, true);
   if (quiet) return;
@@ -210,6 +221,7 @@ let cur = null;
 function begin(x, y, pr) {
   closeMenus(); hint('');
   cam.updateMatrixWorld();
+  if (fromLine) { planeFrom(x, y, 18); return; }
   if (tool === 'erase') { cur = {erase: [], x, y}; wipe(x, y); return; }
   if (tool === 'angle') { pick(x, y, 18); return; }
   if (tool === 'move') { // slides along the floor; seen from the side it moves up, down and sideways instead
@@ -365,14 +377,15 @@ canvas.addEventListener('pointermove', e => {
 const up = e => {
   if (e.pointerId === drawing) { drawing = null; end(e.type === 'pointercancel'); if (e.pointerType === 'pen') penAt = Date.now(); }
   if (orbit?.id === e.pointerId) { orbit = null; save(); }
-  if (touches.delete(e.pointerId) && !touches.size) { if (tap?.n === 2 && tap.moved < 14 && Date.now() - tap.t < 300) undo(); else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && tool === 'angle') pick(tap.x, tap.y, 26);
+  if (touches.delete(e.pointerId) && !touches.size) { if (tap?.n === 2 && tap.moved < 14 && Date.now() - tap.t < 300) undo();
+    else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && fromLine) planeFrom(tap.x, tap.y, 26); else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && tool === 'angle') pick(tap.x, tap.y, 26);
     else if (tap?.n === 1 && tap.moved < 10 && !fingerDraw && tool === 'move') { const s = strokeAt(tap.x, tap.y, 26); selectM(s ?? 'model'); hint(s ? 'Line picked. Use the arrows, or drag it with the Pencil.' : 'Model picked. Use the arrows, or drag it with the Pencil.', 5000); } tap = null; save(); }
 };
 for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, up);
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .0015)); save(); }, {passive: false});
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 for (const t of ['touchstart', 'touchmove', 'gesturestart']) canvas.addEventListener(t, e => e.preventDefault(), {passive: false}); // no Scribble, no page zoom
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } if (e.key === 'Escape') closeMenus();
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } if (e.key === 'Escape') { closeMenus(); if (fromLine) { fromLine = false; hint(''); } }
   const k = {ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd'}[e.key]; if (k && tool === 'move') { e.preventDefault(); nudge(k); } });
 
 // ---------- buttons ----------
@@ -383,7 +396,7 @@ const SIDE = [['points', 'pointM', 'pt'], ['planes', 'planeM', 'eq']];
 for (const [b, m, i] of SIDE) $(b).onclick = () => { const was = $(m).hidden; closeMenus(); $(m).hidden = !was; $(b).setAttribute('aria-expanded', was); if (was && matchMedia('(pointer:fine)').matches) $(i).focus(); };
 for (const m of ['view', 'more']) $(m).onclick = () => { const was = $(m + 'M').hidden; closeMenus(); $(m + 'M').hidden = !was; $(m).setAttribute('aria-expanded', was); };
 const TIP = {angle: 'Tap two lines to get the angle between them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.'};
-$('tools').onclick = e => { const b = e.target.closest('button'); if (b) { tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); setMode(mode); hint(TIP[tool] ?? '', 7000); } };
+$('tools').onclick = e => { const b = e.target.closest('button'); if (b) { tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; setMode(mode); hint(TIP[tool] ?? '', 7000); } };
 function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move'; draw(); }
 function recentre() { anchor.copy(view.t); $('depth').value = 0; dv = 0; }
 $('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.m === 'air' && mode !== 'air') { recentre(); hint('You draw on the grid. Slide it nearer or farther, or turn the view to tilt it.', 6000); } setMode(b.dataset.m); };
@@ -414,6 +427,7 @@ for (const l of ['plist', 'ptlist']) $(l).onclick = e => { const b = e.target.cl
   if (b.dataset.w) { const p = planes[+b.dataset.w]; setWork(p === work ? null : p); return; }
   const p = planes[+b.dataset.x]; hideP(p); did({pdel: [p]}); setMode(mode); };
 $('lock').onclick = () => setWork(null);
+$('fromLine').onclick = () => { closeMenus(); if (!strokes.length) { hint('Draw a line first, then tap it.', 5000); return; } fromLine = true; hint('Tap a line. You get the upright plane that runs through it.'); };
 $('finger').onclick = () => { setFinger(!fingerDraw); closeMenus(); hint(fingerDraw ? 'One finger draws. Two fingers move the view.' : 'Fingers move the view. Pencil draws.', 5000); };
 
 // ---------- models ----------
