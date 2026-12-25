@@ -260,7 +260,7 @@ function begin(x, y, pr) {
     const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, h ?? home.t.clone().add(off)); aim(x, y);
     const p0 = h ?? ray.ray.intersectPlane(pl, V()); if (p0) cur = {mv: {w, from: posOf(w), pl, p0}}; return;
   }
-  cur = {st: {c: color, s: [[]], l: [-1], ...(dashed && {d: true})}, x, y, last: anchor.clone(), wasOn: null, raw: [x, y, pr]};
+  cur = {st: {c: color, s: [[]], l: [-1], ...(dashed && {d: true})}, x, y, x0: x, y0: y, last: anchor.clone(), wasOn: null, raw: [x, y, pr]};
   meshFor(cur.st); ink.add(cur.st.g); point(x, y, pr);
 }
 function snap(x, y, skip) { // line tool: the spot on a line already drawn that the pointer is on, if any. Close to one of its ends, the end wins
@@ -269,10 +269,23 @@ function snap(x, y, skip) { // line tool: the spot on a line already drawn that 
   for (const [i, t] of tips(s).entries()) { const q = sb.copy(t.add(off)).project(cam), d = Math.hypot((q.x + 1) / 2 * innerWidth - x, (1 - q.y) / 2 * innerHeight - y); if (d < ed) { ed = d; p.copy(t); k = i ? s.s.length - 1 : 0; } }
   return {p, l: s.l?.[k] ?? -1, s};
 }
+// How far a pen stroke on the arm will leave the surface to meet a line: a line on the same part may cut across a hollow, any other line has to be right there.
+const reach = (a, b) => a >= 0 && a === b ? .04 : .008;
+function endSnap(k) { // pen: a stroke that stops on a line is eased over so it finishes exactly on it, even when that line is nearer or farther away
+  const g = k.st.s.at(-1), n = g.length / 4, [x, y] = k.raw; if (n < 2) return;
+  const sn = snap(x, y, Math.hypot(x - k.x0, y - k.y0) < 30 ? k.fromS : null); if (!sn) return; // a short flick does not fold back onto the line it began on
+  if (work && Math.abs(wp.set(work.n, -work.k).distanceToPoint(sn.p)) > 5e-4) return;
+  const l = k.st.l.at(-1), d = sn.p.clone().sub(off).applyMatrix4(tM.copy(relOf(l)).invert()).sub(V(g[n * 4 - 4], g[n * 4 - 3], g[n * 4 - 2]));
+  if ((l >= 0 || k.wasOn) && d.length() > reach(sn.l, l)) return; // drawn on the arm: it stays on the surface unless the line is right there
+  const L = [0]; for (let i = 1; i < n; i++) L.push(L[i - 1] + Math.hypot(g[i * 4] - g[i * 4 - 4], g[i * 4 + 1] - g[i * 4 - 3], g[i * 4 + 2] - g[i * 4 - 2])); if (!L[n - 1]) return;
+  for (let i = 1; i < n; i++) { const t = L[i] / L[n - 1]; g[i * 4] += d.x * t; g[i * 4 + 1] += d.y * t; g[i * 4 + 2] += d.z * t; } // the start stays put, the end lands on the line
+  hint(k.fromS ? 'Joined both lines.' : 'Ends on that line.', 2500);
+}
 function point(x, y, pr) {
   const base = +$('size').value / 2000, r = base * (.45 + 1.1 * pr);
-  let p, on = false, li, sn = tool === 'line' ? snap(x, y, cur.fromS) : null;
+  let p, on = false, li, sn = tool === 'line' || !cur.st.s[0].length ? snap(x, y, cur.fromS) : null; // the pen joins at its first point here, and at its last in endSnap
   if (sn && work && Math.abs(wp.set(work.n, -work.k).distanceToPoint(sn.p)) > 5e-4) sn = null; // drawing on a plane: only join lines that lie in it
+  if (sn && tool === 'pen' && !work && mode === 'arm') { const h = onArm(x, y); if (h && h.p.distanceTo(sn.p) > reach(sn.l, h.link)) sn = null; } // pen on the arm: a line far behind it is not what you touched
   if (sn) { p = sn.p; li = work ? -1 : sn.l; if (!cur.st.s[0].length) { cur.from = p.clone(); cur.fromS = sn.s; hint('Starting from that line.', 2500); } } // the new line joins the old one, and stays with the same part of the arm
   else if (work) { aim(x, y); p = ray.ray.intersectPlane(wp.set(work.n, -work.k), V()); if (!p || p.distanceTo(cam.position) > 10) return; li = -1; } // the whole plane, not just the square that is drawn
   else if (mode === 'arm') { const h = onArm(x, y); if (h) { on = true; li = h.link; p = h.exact ? h.p : h.p.addScaledVector(h.n, r * .5); } }
@@ -285,7 +298,7 @@ function point(x, y, pr) {
     if (!seg.length) { ls[0] = li; keep(seg, p, li, base); } else { seg.length = 4; keep(seg, p, li, base); }
   } else {
     // Sliding off one part onto another behind it: start a new piece instead of a line through space.
-    if (seg.length && (on || cur.wasOn)) { const jump = p.distanceTo(cur.last), px = Math.hypot(x - cur.x, y - cur.y) * pxSize(p); if (jump > .006 && jump > px * 5) { segs.push(seg = []); ls.push(li); } }
+    if (seg.length && (on || cur.wasOn) && !(cur.from && seg.length === 4 && segs.length === 1)) { const jump = p.distanceTo(cur.last), px = Math.hypot(x - cur.x, y - cur.y) * pxSize(p); if (jump > .006 && jump > px * 5) { segs.push(seg = []); ls.push(li); } }
     if (seg.length && li !== ls.at(-1)) { segs.push(seg = []); ls.push(li); keep(seg, cur.last, li, r); } // crossed onto the next link: new piece, starting where the last one stopped
     if (!seg.length) ls[ls.length - 1] = li;
     keep(seg, p, li, r);
@@ -313,6 +326,7 @@ function end(cancel) {
   if (k.mv) { cur = null; const w = k.mv.w; setPos(w, cancel ? k.mv.from : posOf(w).multiplyScalar(1000).round().divideScalar(1000));
     if (posOf(w).distanceTo(k.mv.from) > 1e-5) { did({mv: {w, from: k.mv.from, to: posOf(w)}}); if (w === 'model') buildAxes(); hint(posText(w), 6000); } draw(); return; }
   if (!cancel && tool === 'pen' && Math.hypot(k.raw[0] - k.x, k.raw[1] - k.y) > 1) point(...k.raw);
+  if (!cancel && tool === 'pen') endSnap(k);
   cur = null; ink.remove(k.st.g);
   if (!cancel && k.st.s[0].length) { const S = k.st.s, Ls = k.st.l;
     for (let i = S.length - 2; i >= 0; i--) if (Ls[i] < 0 && Ls[i + 1] >= 0) { // began just off the arm, then ran onto it: the lead-in belongs to that part too
@@ -493,7 +507,7 @@ function closeMenus() { for (const m of ['view', 'more']) { $(m + 'M').hidden = 
 const SIDE = [['points', 'pointM', 'pt'], ['planes', 'planeM', 'eq']];
 for (const [b, m, i] of SIDE) $(b).onclick = () => { const was = $(m).hidden; closeMenus(); $(m).hidden = !was; $(b).setAttribute('aria-expanded', was); if (was && matchMedia('(pointer:fine)').matches) $(i).focus(); };
 for (const m of ['view', 'more']) $(m).onclick = () => { const was = $(m + 'M').hidden; closeMenus(); $(m + 'M').hidden = !was; $(m).setAttribute('aria-expanded', was); };
-const TIP = {line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it.', angle: 'Tap two lines to get the angle between them. Angles stay on screen. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Drawings stay on their part.'};
+const TIP = {pen: 'Draw freehand. Start or end on a line you already drew and it joins onto it.', line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it.', angle: 'Tap two lines to get the angle between them. Angles stay on screen. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Drawings stay on their part.'};
 $('tools').onclick = e => { const b = e.target.closest('button'); if (b) { const again = tool === b.dataset.t; tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; setMode(mode);
   if (again && tool === 'angle' && angs.length) { angs = []; angles(); save(); hint('Angles cleared.', 3000); } else hint(TIP[tool] ?? '', 7000); } };
 function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move' && tool !== 'look'; $('poseP').hidden = tool !== 'pose' || !links.length; draw(); }
