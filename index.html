@@ -106,5 +106,6 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 <div class="grp"><button id="undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3"/></svg></button><button id="redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 000 10h3"/></svg></button></div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
-<script type="module" src="app.js"></script>
+<!-- Bump v= whenever app.js changes, so browsers never pair a new page with an old cached script. -->
+<script type="module" src="app.js?v=4"></script>
 </body></html>
