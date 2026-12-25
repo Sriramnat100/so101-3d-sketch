@@ -427,6 +427,7 @@ function frame() {
   floor.position.z = b.min.z - .001; view = {...home, t: home.t.clone(), az: -.9, el: .4}; recentre();
 }
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+window.sketch = {THREE, scene, cam, ink, off, meshFor, show, did, draw, hint, view: () => view, color: () => color, size: () => +$('size').value, work: () => work}; // lets experiments (pencam.js) add lines the normal way
 let armData;
 async function loadArm() {
   if (!armData) {
