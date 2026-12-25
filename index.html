@@ -63,17 +63,17 @@ label.grp{align-items:center;padding:4px 14px;gap:10px}
 input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 #dep{position:fixed;right:12px;top:50%;translate:0 -50%;flex-direction:column;align-items:center;padding:10px 6px;font-size:13px}
 #dep input{writing-mode:vertical-lr;width:44px;height:200px}
-#msg{position:fixed;left:50%;bottom:134px;translate:-50% 0;width:max-content;max-width:calc(100% - 32px);text-align:center;color:var(--mute);pointer-events:none;margin:0}
+#msgRow{flex:0 0 100%;display:flex;justify-content:center;margin-bottom:10px}
+#msg{max-width:calc(100% - 16px);text-align:center;color:var(--mute);pointer-events:none;margin:0}
 #msg.big{color:var(--ink);background:var(--panel);font-weight:700;font-size:19px;padding:10px 18px;border-radius:14px;font-variant-numeric:tabular-nums}
 #msg:empty{display:none}
-@media(max-width:760px){#msg{bottom:196px}}
 #load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;pointer-events:none}
 #load progress{width:200px;accent-color:#0a5cff}
 </style>
 <div class="grp" id="dep" hidden><span>Far</span><input id="depth" type="range" min="-100" max="100" value="0" aria-label="How far away the drawing plane is"><span>Near</span></div>
-<p id="msg" role="status"></p>
 <div id="load"><span id="lt">Loading the arm</span><progress id="lp" max="1" value="0"></progress></div>
 <div id="dock">
+<div id="msgRow"><p id="msg" role="status"></p></div>
 <div class="grp" id="tools">
 <button data-t="pen" aria-pressed="true" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
 <button data-t="line" aria-pressed="false" aria-label="Straight line"><svg viewBox="0 0 24 24"><path d="M6 18L18 6"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg></button>
