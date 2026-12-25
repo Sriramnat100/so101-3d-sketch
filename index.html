@@ -38,7 +38,7 @@ h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text
 .row button{justify-content:center}.row.hid span,.row.hid i{opacity:.45}.row .on{background:var(--bg);font-size:14px;font-weight:700}.row .on[aria-pressed=true]{background:var(--on);color:var(--onink)}
 #ed{position:fixed;top:72px;left:50%;translate:-50% 0;align-items:center;justify-content:center;flex-wrap:wrap;width:max-content;gap:8px;padding:6px 6px 6px 16px;z-index:6;box-shadow:0 8px 30px #0003;max-width:calc(100% - 24px)}
 @media (max-width:600px){#ed{top:182px}}
-#ed input{flex:none;width:96px;text-align:right;font-variant-numeric:tabular-nums}#ed #edx{background:none;color:inherit;min-width:44px;padding:0}#ed #edl,#ed #edr{background:var(--bg);color:var(--ink)}
+#ed input{flex:none;width:110px;text-align:right;font-variant-numeric:tabular-nums}#ed #edx{background:none;color:inherit;min-width:44px;padding:0}#ed #edl,#ed #edr{background:var(--bg);color:var(--ink)}
 #lockRow{flex:0 0 100%;display:flex;justify-content:center}
 #lock{pointer-events:auto;background:var(--on);color:var(--onink);font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
 </style>
@@ -69,7 +69,7 @@ h1{font-size:19px;line-height:1.1;margin:0;padding:14px 4px;overflow:hidden;text
 <p class="tip" id="ptip">Units are mm. Try z = 50, x = -20 or x + y + z = 100.</p>
 <button id="fromLine"><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>From a line I drew</button>
 <div id="plist"></div></div>
-<form class="grp pf" id="ed" hidden><b id="edk">Length</b><input id="edv" type="text" inputmode="decimal" aria-label="New value" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><span id="edu">mm</span><button id="eds">Set</button><button type="button" id="edl">Label only</button><button type="button" id="edr">Real length</button><button type="button" id="edx" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+<form class="grp pf" id="ed" hidden><b id="edk">Length</b><input id="edv" type="text" aria-label="New value or a name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><span id="edu">mm</span><button id="eds">Set</button><button type="button" id="edl">Label only</button><button type="button" id="edr">Real length</button><button type="button" id="edx" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
 <input id="file" type="file" hidden>
 <style>
 #dock{position:fixed;bottom:14px;left:8px;right:8px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;pointer-events:none}
@@ -124,5 +124,5 @@ input[type=range]{accent-color:var(--on);width:96px;height:44px;margin:0}
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
 <!-- Bump v= whenever app.js changes, so browsers never pair a new page with an old cached script. -->
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body></html>

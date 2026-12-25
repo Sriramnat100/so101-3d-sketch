@@ -396,7 +396,7 @@ function showAngle(P, u, v, apart, pair) { // the arc, a faint wedge and the num
   }
   if (apart) { const e = P.clone().addScaledVector(b, R * 1.8); add(tube([P.x, P.y, P.z, R * .02, e.x, e.y, e.z, R * .02]), {opacity: .6}); } // the lines don't touch: show the second line's direction at the corner
   const mid = a.clone().add(b); if (mid.lengthSq() < 1e-6) mid.set(-a.y, a.x, 0); if (mid.lengthSq() < 1e-6) mid.set(0, -a.z, a.y);
-  const s = label((th * 180 / Math.PI).toFixed(1) + '°', '#14171a', HI, 26); s.position.copy(P).addScaledVector(mid.normalize(), R * 1.5); if (pair) s.userData.edit = {ang: pair}; marks.add(s);
+  const own = pair?.n, s = own !== undefined ? label(shown(own, '°'), '#8a4b00', '#fff', 26) : label((th * 180 / Math.PI).toFixed(1) + '°', '#14171a', HI, 26); /* a label you typed in has its colours swapped */ s.position.copy(P).addScaledVector(mid.normalize(), R * 1.5); if (pair) s.userData.edit = {ang: pair}; marks.add(s);
 }
 function pick(x, y, R) {
   const best = strokeAt(x, y, R);
@@ -414,13 +414,15 @@ function pick(x, y, R) {
 
 // ---------- the length of every straight line, and typing a new length or angle ----------
 let lensOn = true, edit = null; const mmText = d => String(+(d * 1000).toFixed(1));
+// What you type into the box. A plain number gets its unit when shown; anything else (x, y, F) is a name and is shown as it is.
+const typed = () => $('edv').value.trim().replace(',', '.').replace(/[−–—]/g, '-'), isNum = n => /^-?(\d+\.?\d*|\.\d+)$/.test(n), shown = (n, unit) => isNum(n) ? n + unit : n;
 function lengths(fresh) { // one number per straight line, in the line's own colour. A label is redrawn only when its number or colour changes
   const keep = new Set();
   if (lensOn) for (const s of strokes) { if (!straight(s)) continue; const [a, b] = tips(s), d = a.distanceTo(b); if (d < 1e-4) continue;
-    const own = s.n !== undefined, text = (own ? s.n : mmText(d)) + ' mm', key = text + s.c + own; let t = s.tag; // s.n: a number you typed over the real length. It shows with its colours swapped, so you can tell
+    const own = s.n !== undefined, text = own ? shown(s.n, ' mm') : mmText(d) + ' mm', key = text + s.c + own; let t = s.tag; // s.n: a number or a name (x, F) you typed over the real length. It shows with its colours swapped, so you can tell
     if (!t || t.userData.key !== key || fresh) { if (t) { lens.remove(t); t.material.map.dispose(); t.material.dispose(); }
       const ink = s.c === 'ink', fg = ink ? '#' + css('bg').getHexString() : '#fff', bg = ink ? '#' + css('ink').getHexString() : s.c;
-      t = s.tag = own ? label(text, ink ? '#14171a' : bg, ink ? '#9aa3ab' : '#fff', 19) : label(text, fg, bg, 19); Object.assign(t.userData, {key, edit: {len: s}}); }
+      t = s.tag = own ? label(text, ink ? '#14171a' : bg, ink ? '#9aa3ab' : '#fff', isNum(s.n) ? 19 : 23) : label(text, fg, bg, 19); /* a name is short, so it is drawn a little bigger */ Object.assign(t.userData, {key, edit: {len: s}}); }
     if (t.parent !== lens) lens.add(t); t.position.copy(a).add(b).multiplyScalar(.5); t.userData.a = a; t.userData.b = b; keep.add(t); }
   for (const t of [...lens.children]) if (!keep.has(t)) lens.remove(t);
 }
@@ -428,27 +430,28 @@ function tagAt(x, y) { // the length or angle number under the pointer, if there
   let best = null, bd = Infinity;
   for (const t of [...marks.children, ...lens.children]) { const u = t.userData; if (!u.edit || !t.visible) continue; const p = t.getWorldPosition(sa).project(cam), hw = u.px * u.ar / 2, hh = u.px / 2;
     const cx = (p.x + 1) / 2 * innerWidth + (.5 - t.center.x) * 2 * hw, cy = (1 - p.y) / 2 * innerHeight - (.5 - t.center.y) * 2 * hh, d = Math.hypot(x - cx, y - cy);
-    if (Math.abs(x - cx) <= hw + 5 && Math.abs(y - cy) <= hh + 5 && d < bd) { bd = d; best = u.edit; } } // where two numbers overlap, the one whose middle is nearer
+    if (Math.abs(x - cx) <= Math.max(hw + 5, 18) && Math.abs(y - cy) <= Math.max(hh + 5, 16) && d < bd) { bd = d; best = u.edit; } } // where two numbers overlap, the one whose middle is nearer
   return best;
 }
 function openEd(e) { // e: {len: line} or {ang: [line, line]}. Shows the box to type the new value into, with the lines it is about lit up
   const g = e.ang && corner(...e.ang); if (e.ang && !g) return; edit = e; closeMenus();
-  const real = e.len && mmText(tips(e.len)[0].distanceTo(tips(e.len)[1])), own = e.len?.n;
-  $('edk').textContent = e.len ? 'Length' : 'Angle'; $('edu').textContent = e.len ? 'mm' : '°'; $('eds').textContent = e.len ? 'Resize line' : 'Set'; $('edl').hidden = !e.len; $('edr').hidden = own === undefined; $('ed').hidden = false;
-  $('edv').value = e.len ? own ?? real : (g.th * 180 / Math.PI).toFixed(1); $('edv').focus(); $('edv').select();
+  const real = e.len ? mmText(tips(e.len)[0].distanceTo(tips(e.len)[1])) : (g.th * 180 / Math.PI).toFixed(1), own = (e.len ?? e.ang).n, unit = e.len ? ' mm' : '°';
+  $('edk').textContent = e.len ? 'Length' : 'Angle'; $('edu').textContent = unit.trim(); $('eds').textContent = e.len ? 'Resize line' : 'Set angle'; $('edr').textContent = e.len ? 'Real length' : 'Real angle'; $('edr').hidden = own === undefined; $('ed').hidden = false;
+  $('edv').value = own ?? real; $('edv').focus(); $('edv').select();
   clearSel(); sel = e.len ? [e.len] : [...e.ang]; sel.forEach(s => paint(s, hi)); draw();
-  hint(!e.len ? 'Type the new angle, then Set.' : own !== undefined ? `You typed this number in. The line itself is ${real} mm long.` : 'Type a length. “Resize line” changes the line. “Label only” changes just the number.');
+  hint(own !== undefined ? `You typed this label in. The real ${e.len ? 'length' : 'angle'} is ${real}${unit}.` : `Type a number, or a name like x. “${e.len ? 'Resize line' : 'Set angle'}” moves the line. “Label only” just changes what it says.`);
 }
 function closeEd() { if (!edit) return; edit = null; $('ed').hidden = true; $('edv').blur(); clearSel(); if (msel !== 'model') paint(msel, hi); hint(''); draw(); }
-$('ed').onsubmit = ev => { ev.preventDefault(); const e = edit, v = parseFloat($('edv').value.replace(',', '.').replace(/[−–—]/g, '-')); if (!e) return;
-  if (e.len ? !(v >= .5 && v <= 5000) : !(v >= 0 && v <= 180)) { hint(e.len ? 'Type a length in mm, like 120.' : 'Type an angle from 0 to 180.', 4000); $('edv').select(); return; }
+$('ed').onsubmit = ev => { ev.preventDefault(); const e = edit, s = typed(), v = isNum(s) ? +s : NaN; if (!e) return;
+  if (e.len ? !(v >= .5 && v <= 5000) : !(v >= 0 && v <= 180)) { hint(e.len ? 'To resize the line, type a length in mm, like 120. For a name like x, tap “Label only”.' : 'To set the angle, type a number from 0 to 180. For a name like x, tap “Label only”.', 6000); $('edv').select(); return; }
   closeEd(); e.len ? setLen(e.len, v / 1000) : setAng(e.ang, v * Math.PI / 180); };
-$('edl').onclick = () => { const e = edit, v = parseFloat($('edv').value.replace(',', '.').replace(/[−–—]/g, '-')); if (!e?.len) return; // the number on the line changes, the line does not
-  if (!(v > 0 && v <= 100000)) { hint('Type a number, like 120.', 4000); $('edv').select(); return; } closeEd(); relabel(e.len, String(+v.toFixed(2))); };
-$('edr').onclick = () => { const e = edit; if (e?.len) { closeEd(); relabel(e.len); } };
-function relabel(s, n) { // n: the number to show on the line in place of its real length; undefined shows the real length again
-  if (!strokes.includes(s) || s.n === n) return; const from = s.n; n === undefined ? delete s.n : s.n = n; did({lab: [{s, from, to: n}]});
-  hint(n === undefined ? 'Showing the real length again.' : `Label set to ${n} mm. The line itself has not changed.`, 5000);
+$('edl').onclick = () => { const e = edit, s = typed(); if (!e) return; // what the label says changes; the line or angle does not
+  if (!s || s.length > 16) { hint('Type a number, or a short name like x.', 4000); $('edv').select(); return; }
+  closeEd(); relabel(e.len ?? e.ang, isNum(s) ? String(+(+s).toFixed(2)) : $('edv').value.trim(), !!e.len); };
+$('edr').onclick = () => { const e = edit; if (e) { closeEd(); relabel(e.len ?? e.ang, undefined, !!e.len); } };
+function relabel(o, n, isLen) { // o: a line, or a kept angle (its pair of lines). n: what to show in place of the real value; undefined shows the real value again
+  if (!(isLen ? strokes : angs).includes(o) || o.n === n) return; const from = o.n; n === undefined ? delete o.n : o.n = n; did({lab: [{s: o, from, to: n}]});
+  hint(n === undefined ? `Showing the real ${isLen ? 'length' : 'angle'} again.` : `Label set to ${shown(n, isLen ? ' mm' : '°')}. The ${isLen ? 'line' : 'angle'} itself has not changed.`, 5000);
 }
 $('edx').onclick = closeEd; $('edv').onkeydown = e => { if (e.key === 'Escape') closeEd(); };
 $('lenB').onclick = () => { lensOn = !lensOn; $('lenB').setAttribute('aria-pressed', lensOn); lengths(); closeMenus(); draw(); save(); };
@@ -467,7 +470,8 @@ function setAng(pair, th) { // one line swings about its end of the corner: the 
   let n = g.u.clone().cross(g.v); if (n.length() < 1e-6 * g.u.length() * g.v.length()) { // the lines lie along each other: swing in the plane you draw on, or else the one you are looking at
     const w = (isA ? g.u : g.v).clone().normalize(); n = work ? work.n.clone() : cam.getWorldDirection(V()); n.addScaledVector(w, -n.dot(w)); if (n.length() < 1e-3) n.set(-w.y, w.x, 0); if (n.length() < 1e-3) n.set(0, -w.z, w.y); }
   const q = new THREE.Quaternion().setFromAxisAngle(n.normalize(), (th - g.th) * (isA ? -1 : 1));
-  reshape(G, new Map([[isA ? b : a, {m: I4, q: Q0}], [isA ? a : b, {m: new THREE.Matrix4().compose(piv, q, V(1, 1, 1)).multiply(tM.makeTranslation(-piv.x, -piv.y, -piv.z)), q}]]), `Angle set to ${+(th * 180 / Math.PI).toFixed(1)}°.`); // the other line is told to stay, or it would swing along with the first
+  const lab = pair.n !== undefined && [{s: pair, from: pair.n, to: undefined}]; delete pair.n; // an angle you set shows its real number again
+  reshape(G, new Map([[isA ? b : a, {m: I4, q: Q0}], [isA ? a : b, {m: new THREE.Matrix4().compose(piv, q, V(1, 1, 1)).multiply(tM.makeTranslation(-piv.x, -piv.y, -piv.z)), q}]]), `Angle set to ${+(th * 180 / Math.PI).toFixed(1)}°.`, lab && {lab}); // the other line is told to stay, or it would swing along with the first
 }
 
 // ---------- loose lines that touch the arm, or touch a line that does, go where it goes ----------
@@ -706,7 +710,7 @@ function closeMenus() { for (const m of ['view', 'more']) { $(m + 'M').hidden = 
 const SIDE = [['points', 'pointM', 'pt'], ['planes', 'planeM', 'eq']];
 for (const [b, m, i] of SIDE) $(b).onclick = () => { const was = $(m).hidden; closeMenus(); $(m).hidden = !was; $(b).setAttribute('aria-expanded', was); if (was && matchMedia('(pointer:fine)').matches) $(i).focus(); };
 for (const m of ['view', 'more']) $(m).onclick = () => { const was = $(m + 'M').hidden; closeMenus(); $(m + 'M').hidden = !was; $(m).setAttribute('aria-expanded', was); };
-const TIP = {pen: 'Draw freehand. Start or end on a line you already drew and it joins onto it.', line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it. Tap its length to resize it or relabel it.', angle: 'Tap two lines to get the angle between them. Tap an angle’s number to type a new one. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Lines that touch the arm go with it.'};
+const TIP = {pen: 'Draw freehand. Start or end on a line you already drew and it joins onto it.', line: 'Drag for a straight line. Start or end on a line you already drew and it joins onto it. Tap its length to resize it, or to label it with a name like x.', angle: 'Tap two lines to get the angle between them. Tap an angle’s number to set it, or to label it with a name like x. Tap this button again to clear them.', move: 'Drag the model or a line, or tap one and use the arrows. The middle button puts it back.', look: 'Drag to turn the view. Hold Shift or use two fingers to slide it. The arrows step round the arm; the middle button resets.', pose: 'Drag a part of the arm to bend it at its joint, or use the sliders. Lines that touch the arm go with it.'};
 $('tools').onclick = e => { const b = e.target.closest('button'); if (b) { const again = tool === b.dataset.t; tool = b.dataset.t; press('tools', 't', tool); clearSel(); selectM('model'); fromLine = false; closeEd(); setMode(mode);
   if (again && tool === 'angle' && angs.length) { angs = []; angles(); save(); hint('Angles cleared.', 3000); } else hint(TIP[tool] ?? '', 7000); } };
 function setMode(m) { mode = m; press('modes', 'm', m); $('dep').hidden = m !== 'air' || !inking() || !!work; $('pad').hidden = tool !== 'move' && tool !== 'look'; $('poseP').hidden = tool !== 'pose' || !links.length; draw(); }
@@ -806,7 +810,7 @@ async function use(job, resetView = true) {
   frame(); const d = await db('get', 'doc:' + modelName);
   if (d) { for (const s of d.strokes) show(meshFor({c: s.c, s: s.s, ...(s.o && {o: s.o}), ...(s.d && {d: true}), ...(s.n !== undefined && {n: s.n}), l: s.l ?? stuckTo(s)})); if (d.view) { view = {...d.view, t: V(...d.view.t)}; recentre(); } armMode = d.arm ?? 0; }
   if (d?.pose?.length === links.length && links.length) setPose(d.pose);
-  angs = (d?.ang ?? []).map(p => p.map(i => strokes[i])).filter(p => p[0] && p[1]); angles();
+  angs = (d?.ang ?? []).map(p => { const pr = [strokes[p[0]], strokes[p[1]]]; if (p[2] !== undefined) pr.n = p[2]; return pr; }).filter(p => p[0] && p[1]); angles(); // a third entry is the label typed over that angle
   if (d?.off) setOff(V(...d.off)); axesOn = d?.axes ?? true; $('axes').setAttribute('aria-pressed', axesOn); lensOn = d?.len ?? true; $('lenB').setAttribute('aria-pressed', lensOn); closeEd(); glue = null;
   buildAxes(); for (const q of d?.planes ?? []) { const p = makePlane(q); showP(p); if (q.on) setWork(p, true); if (q.hid) vis(p, true); } for (const q of d?.points ?? []) { const p = makePoint(q.slice(0, 3)); showP(p); if (q[3]) vis(p, true); }
   setMode(mode);
@@ -823,8 +827,9 @@ $('back').onclick = async () => { closeMenus(); await saveNow(); await use(loadA
 // ---------- remembers the drawing in this browser ----------
 let dbp; const idb = () => dbp ??= new Promise((ok, no) => { const r = indexedDB.open('so101-sketch', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = no; });
 async function db(op, key, val) { try { const s = (await idb()).transaction('k', op === 'get' ? 'readonly' : 'readwrite').objectStore('k'), q = op === 'get' ? s.get(key) : s.put(val, key); return await new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = no; }); } catch { return null; } }
-let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 400); };
-const saveNow = () => { clearTimeout(saveT); if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, l: s.l, ...(s.o?.some(Boolean) && {o: s.o}), ...(s.d && {d: 1}), ...(s.n !== undefined && {n: s.n})})), ...(links.length && {pose: links.map(l => l.q)}), ...(angs.length && {ang: angs.map(p => p.map(s => strokes.indexOf(s)))}), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, ...(!lensOn && {len: false}), planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true}), ...(p.hid && {hid: true})})), points: planes.filter(p => p.pt).map(p => p.hid ? [...p.pt, 1] : p.pt)}); };
+let saveT, dirty = false; const save = () => { dirty = true; clearTimeout(saveT); saveT = setTimeout(saveNow, 400); };
+// Only a tab where something changed saves: a second tab left open in the background must not write its old drawing over a newer one.
+const saveNow = () => { clearTimeout(saveT); if (!dirty) return; dirty = false; if (home) return db('put', 'doc:' + modelName, {strokes: strokes.map(s => ({c: s.c, s: s.s, l: s.l, ...(s.o?.some(Boolean) && {o: s.o}), ...(s.d && {d: 1}), ...(s.n !== undefined && {n: s.n})})), ...(links.length && {pose: links.map(l => l.q)}), ...(angs.length && {ang: angs.map(p => [strokes.indexOf(p[0]), strokes.indexOf(p[1]), ...(p.n !== undefined ? [p.n] : [])])}), arm: armMode, view: {...view, t: view.t.toArray()}, off: off.toArray(), axes: axesOn, ...(!lensOn && {len: false}), planes: planes.filter(p => !p.pt).map(p => ({a: p.a, b: p.b, c: p.c, d: p.d, ...(p === work && {on: true}), ...(p.hid && {hid: true})})), points: planes.filter(p => p.pt).map(p => p.hid ? [...p.pt, 1] : p.pt)}); };
 addEventListener('pagehide', saveNow); document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
 // ---------- saving files ----------
